@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="midnight_navy">#FF101827</color>
+    <color name="midnight_blue">#FF17243A</color>
+    <color name="champagne_gold">#FFC8A96B</color>
+    <color name="ivory">#FFF7F4ED</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="soft_gray">#FFA7AFBD</color>
+</resources>
