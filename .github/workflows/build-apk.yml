@@ -12,7 +12,6 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/build-apk.yml"
-
   pull_request:
     branches:
       - main
@@ -40,18 +39,30 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Packages
+        run: |
+          set -e
+          yes | sdkmanager --licenses
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "platforms;android-36-ext1" \
+            "build-tools;36.0.0"
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK
-        run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-36" "platforms;android-36-ext1" "build-tools;36.0.0"
 
       - name: Generate Debug Keystore
         run: |
@@ -68,12 +79,15 @@ jobs:
           fi
 
       - name: Build MAMO LIFE
-        run: gradle --no-daemon clean :app:assembleDebug
+        run: |
+          gradle --no-daemon clean :app:assembleDebug
 
       - name: Verify APK
         run: |
-          find app/build/outputs/apk/debug \
-            -name "*.apk" -type f
+          set -e
+          APK_PATH="app/build/outputs/apk/debug"
+          find "$APK_PATH" -type f -name "*.apk"
+          test -n "$(find "$APK_PATH" -type f -name "*.apk" -print -quit)"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -86,7 +100,8 @@ jobs:
       - name: Build Information
         if: always()
         run: |
-          echo "## MAMO LIFE APK Build" >> $GITHUB_STEP_SUMMARY
-          echo "Java: 21" >> $GITHUB_STEP_SUMMARY
-          echo "Gradle: 9.3.1" >> $GITHUB_STEP_SUMMARY
-          echo "Module: app" >> $GITHUB_STEP_SUMMARY
+          echo "## MAMO LIFE APK Build" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Java: 21" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Gradle: 9.3.1" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Android SDK: 36" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Module: app" >> "$GITHUB_STEP_SUMMARY"
