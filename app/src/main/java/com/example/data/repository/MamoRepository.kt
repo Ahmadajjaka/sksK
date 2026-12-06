@@ -84,6 +84,10 @@ class MamoRepository(private val db: MamoDatabase) {
     suspend fun deleteReminder(reminder: ReminderEntity) = db.reminderDao().delete(reminder)
     suspend fun getActiveRemindersOnce(): List<ReminderEntity> = db.reminderDao().getActiveOnce()
     suspend fun getReminderById(id: Long): ReminderEntity? = db.reminderDao().getById(id)
+    suspend fun getActiveRemindersBySource(sourceType: String, sourceId: Long): List<ReminderEntity> =
+        db.reminderDao().getActiveBySource(sourceType, sourceId)
+    suspend fun deleteRemindersBySource(sourceType: String, sourceId: Long) =
+        db.reminderDao().deleteBySource(sourceType, sourceId)
 
     // --- Alarms ---
     suspend fun saveAlarm(alarm: AlarmEntity): Long = db.alarmDao().insert(alarm)

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,8 +39,10 @@ fun NotesScreen(
     onSaveNote: (NoteEntity) -> Unit,
     onDeleteNote: (NoteEntity) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
 
     var query by remember { mutableStateOf("") }
     var showArchived by remember { mutableStateOf(false) }
@@ -180,7 +183,7 @@ fun NotesScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "${DateTimeUtils.formatShortDate(note.updatedAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(note.updatedAtUtc, strings.isArabic)}",
+                                text = "${DateTimeUtils.formatShortDate(note.updatedAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(note.updatedAtUtc, strings.isArabic, is24Hour)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = mamo.goldAccent
                             )

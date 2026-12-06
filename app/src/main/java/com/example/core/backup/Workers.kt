@@ -1,15 +1,21 @@
 package com.example.core.backup
 
 import android.content.Context
+import android.content.Intent
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.data.local.MamoDatabase
 import com.example.data.local.entity.TaskStatus
 import com.example.data.repository.MamoRepository
+import com.example.system.AlarmRingActivity
 import com.example.system.AlarmScheduler
+import com.example.system.AlarmTriggerReceiver
 import com.example.system.NotificationHelper
 import java.util.concurrent.TimeUnit
 
@@ -120,6 +126,87 @@ class OverdueCheckWorker(
                 ExistingPeriodicWorkPolicy.KEEP,
                 request
             )
+        }
+    }
+}
+
+class ReminderFallbackWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val reminderId = inputData.getLong(KEY_REMINDER_ID, -1L)
+        if (reminderId <= 0L) return Result.success()
+
+        val repo = MamoRepository(MamoDatabase.getInstance(applicationContext))
+        val reminder = repo.getReminderById(reminderId) ?: return Result.success()
+        if (reminder.isDismissed || reminder.isTriggered) return Result.success()
+
+        val settings = repo.getSettingsOnce()
+        val isAr = settings.languageCode == "ar"
+        val effectiveDuration = if (reminder.durationSeconds >= 0) {
+            reminder.durationSeconds
+        } else {
+            settings.defaultAlertDurationSeconds
+        }
+        val body = reminder.message.ifBlank {
+            if (isAr) "حان وقت إنجاز مهمتك" else "Time to finish your task"
+        }
+
+        repo.saveReminder(reminder.copy(isTriggered = true))
+        NotificationHelper.ensureChannels(applicationContext)
+        NotificationHelper.showReminderFullScreenNotification(
+            context = applicationContext,
+            reminderId = reminder.id,
+            title = reminder.title,
+            message = body,
+            durationSeconds = effectiveDuration,
+            finishLabel = if (isAr) "إنهاء التذكير" else "Finish Reminder",
+            oneHourLabel = if (isAr) "تذكيري بعد ساعة" else "Remind in 1h",
+            headerLabel = if (isAr) "تذكير بمهمة" else "Task Reminder",
+            doneLabel = if (isAr) "تم" else "Done",
+            snooze10mLabel = if (isAr) "تأجيل ١٠ دقائق" else "Snooze 10m"
+        )
+        try {
+            val ringIntent = Intent(applicationContext, AlarmRingActivity::class.java).apply {
+                putExtra(AlarmTriggerReceiver.EXTRA_ALERT_TYPE, AlarmTriggerReceiver.ALERT_TYPE_REMINDER)
+                putExtra(AlarmTriggerReceiver.EXTRA_REMINDER_ID, reminder.id)
+                putExtra(AlarmTriggerReceiver.EXTRA_ALARM_LABEL, reminder.title)
+                putExtra(AlarmTriggerReceiver.EXTRA_ALERT_MESSAGE, body)
+                putExtra(AlarmTriggerReceiver.EXTRA_DURATION_SECONDS, effectiveDuration)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            applicationContext.startActivity(ringIntent)
+        } catch (_: Exception) {
+        }
+        return Result.success()
+    }
+
+    companion object {
+        private const val KEY_REMINDER_ID = "reminder_id"
+
+        private fun workName(reminderId: Long) = "myday_reminder_fallback_$reminderId"
+
+        fun schedule(context: Context, reminderId: Long, triggerAtUtc: Long) {
+            val delayMs = (triggerAtUtc - System.currentTimeMillis()).coerceAtLeast(1_000L)
+            val data = Data.Builder().putLong(KEY_REMINDER_ID, reminderId).build()
+            val request = OneTimeWorkRequestBuilder<ReminderFallbackWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setInputData(data)
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                workName(reminderId),
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+
+        fun cancel(context: Context, reminderId: Long) {
+            try {
+                WorkManager.getInstance(context.applicationContext).cancelUniqueWork(workName(reminderId))
+            } catch (_: Exception) {
+            }
         }
     }
 }

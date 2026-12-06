@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,12 +79,14 @@ fun MamoTimePickerDialog(
     onDismiss: () -> Unit,
     onTimeSelected: (hour: Int, minute: Int) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
     val timePickerState = rememberTimePickerState(
         initialHour = initialHour.coerceIn(0, 23),
         initialMinute = initialMinute.coerceIn(0, 59),
-        is24Hour = false
+        is24Hour = is24Hour
     )
     var useKeyboardInput by remember { mutableStateOf(false) }
 
@@ -192,9 +195,11 @@ fun TimePillButton(
     modifier: Modifier = Modifier,
     prefix: String? = null
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
-    val formatted = DateTimeUtils.formatAlarmTime(hour, minute, strings.isArabic)
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
+    val formatted = DateTimeUtils.formatAlarmTime(hour, minute, strings.isArabic, is24Hour)
     val labelText = if (prefix != null) "$prefix: $formatted" else formatted
 
     Surface(

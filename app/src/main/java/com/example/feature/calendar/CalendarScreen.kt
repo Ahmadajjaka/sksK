@@ -1,5 +1,6 @@
 package com.example.feature.calendar
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,10 +56,13 @@ fun CalendarScreen(
     openEditorSignal: Int,
     onSaveEvent: (EventEntity) -> Unit,
     onDeleteEvent: (EventEntity) -> Unit,
-    onOpenProfileSettings: () -> Unit = {}
+    onOpenProfileSettings: () -> Unit = {},
+    onEditorSignalConsumed: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = DateFormat.is24HourFormat(context)
 
     var viewMode by remember { mutableStateOf(CalendarViewMode.MONTH) }
     var monthOffset by remember { mutableIntStateOf(0) }
@@ -69,6 +74,7 @@ fun CalendarScreen(
         if (openEditorSignal > 0) {
             editingEvent = null
             showEditor = true
+            onEditorSignalConsumed()
         }
     }
 
@@ -359,7 +365,7 @@ fun CalendarScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "${DateTimeUtils.formatTime(event.startAtUtc, strings.isArabic)} - ${DateTimeUtils.formatTime(event.endAtUtc, strings.isArabic)}",
+                                    text = "${DateTimeUtils.formatTime(event.startAtUtc, strings.isArabic, is24Hour)} - ${DateTimeUtils.formatTime(event.endAtUtc, strings.isArabic, is24Hour)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = mamo.textSecondary
                                 )

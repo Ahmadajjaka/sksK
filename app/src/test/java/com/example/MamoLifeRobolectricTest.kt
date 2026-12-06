@@ -342,4 +342,93 @@ class MamoLifeRobolectricTest {
         )
         assertTrue(testNotifAt >= System.currentTimeMillis() + 3_000L)
     }
+
+    @Test
+    fun `tasks default to exact time reminders and live local clock supports 12h and 24h`() {
+        val task = TaskEntity(title = "مهمة دقيقة")
+        assertEquals(0, task.reminderLeadMinutes)
+
+        val sampleCal = java.util.Calendar.getInstance(TimeZone.getDefault()).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 15)
+            set(java.util.Calendar.MINUTE, 5)
+            set(java.util.Calendar.SECOND, 9)
+        }
+        val formatted24 = DateTimeUtils.formatTime(sampleCal.timeInMillis, isArabic = false, is24Hour = true)
+        val formatted12 = DateTimeUtils.formatTime(sampleCal.timeInMillis, isArabic = false, is24Hour = false)
+        assertEquals("15:05", formatted24)
+        assertTrue(formatted12.startsWith("03:05"))
+
+        val live24 = DateTimeUtils.formatLiveClock(sampleCal.timeInMillis, isArabic = false, is24Hour = true)
+        assertEquals("15:05:09", live24)
+    }
+
+    @Test
+    fun `arabic tts normalizer applies diacritics and expands time markers cleanly`() {
+        val input = "صباح الخير • اختبار MY Day الساعة 9:00 ص و 4:00 م"
+        val normalized = com.example.core.voice.OfflineVoiceAssistant.normalizeArabicForSpeech(input)
+        assertTrue(normalized.contains("صَبَاحُ الْخَيْرِ"))
+        assertTrue(normalized.contains("ماي داي"))
+        assertTrue(normalized.contains("صَبَاحاً"))
+        assertTrue(normalized.contains("مَسَاءً"))
+        assertFalse(normalized.contains("MY Day"))
+    }
+
+    @Test
+    fun `notification and alarm settings openers handle missing activities safely`() {
+        com.example.system.NotificationHelper.openNotificationSettingsSafely(context)
+        com.example.system.NotificationHelper.openExactAlarmSettingsSafely(context)
+        com.example.system.NotificationHelper.openFullScreenIntentSettingsSafely(context)
+    }
+
+    @Test
+    fun `bottom navigation switches to tasks and reliably returns to home tab`() {
+        val app = ApplicationProvider.getApplicationContext<MamoLifeApp>()
+        val viewModel = com.example.ui.MainViewModel(app)
+        val readyState = MamoUiState.Ready(
+            settings = SettingsEntity(
+                languageCode = "ar",
+                themeMode = "LIGHT",
+                onboardingCompleted = true,
+                galaxyMotionEnabled = false
+            ),
+            security = AppSecurityEntity(pinEnabled = false),
+            musicSettings = MusicSettingsEntity(),
+            categories = emptyList(),
+            tasks = emptyList(),
+            notes = emptyList(),
+            reminders = emptyList(),
+            alarms = emptyList(),
+            events = emptyList(),
+            goals = emptyList(),
+            habits = emptyList(),
+            habitRecords = emptyList(),
+            backupHistory = emptyList(),
+            dailyStatistics = emptyList()
+        )
+
+        composeRule.setContent {
+            MamoLifeTheme(darkTheme = false) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalStrings provides ArabicStrings) {
+                    com.example.ui.MamoRootApp(
+                        viewModel = viewModel,
+                        uiState = readyState,
+                        splashFinished = true,
+                        isUnlocked = true,
+                        statusBanner = null
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_live_clock").assertExists()
+
+        composeRule.onNodeWithTag("tab_tasks").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("add_task_fab").assertExists()
+
+        composeRule.onNodeWithTag("tab_today").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_live_clock").assertExists()
+    }
 }

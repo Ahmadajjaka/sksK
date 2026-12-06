@@ -3,6 +3,7 @@ package com.example.system
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.core.backup.ReminderFallbackWorker
 import com.example.core.time.DateTimeUtils
 import com.example.data.local.MamoDatabase
 import com.example.data.repository.MamoRepository
@@ -36,7 +37,8 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
                             } catch (_: Exception) {
                                 JSONArray()
                             }
-                            logs.put(DateTimeUtils.formatTime(now, isAr) + " • " + DateTimeUtils.formatShortDate(now, isAr))
+                            val is24Hour = android.text.format.DateFormat.is24HourFormat(appContext)
+                            logs.put(DateTimeUtils.formatTime(now, isAr, is24Hour) + " • " + DateTimeUtils.formatShortDate(now, isAr))
                             val updatedAlarm = if (alarm.repeatDaysMask == 0) {
                                 alarm.copy(isEnabled = false, lastFiredUtc = now, historyLogJson = logs.toString())
                             } else {
@@ -83,8 +85,9 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
 
                     ACTION_TRIGGER_REMINDER -> {
                         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+                        ReminderFallbackWorker.cancel(appContext, reminderId)
                         val reminder = repo.getReminderById(reminderId)
-                        if (reminder != null && !reminder.isDismissed) {
+                        if (reminder != null && !reminder.isDismissed && !reminder.isTriggered) {
                             repo.saveReminder(reminder.copy(isTriggered = true))
                             val effectiveDuration = if (reminder.durationSeconds >= 0) {
                                 reminder.durationSeconds

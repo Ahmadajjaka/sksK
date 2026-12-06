@@ -1,12 +1,13 @@
 package com.example.feature.dashboard
 
 import android.Manifest
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -83,21 +84,39 @@ fun DashboardScreen(
     onQuickAdd: (QuickAddTarget) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = DateFormat.is24HourFormat(context)
 
     var hasNotificationPerm by remember { mutableStateOf(NotificationHelper.hasNotificationPermission(context)) }
+    var canFullScreen by remember { mutableStateOf(NotificationHelper.canUseFullScreenIntent(context)) }
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { granted -> hasNotificationPerm = granted }
+        onResult = { granted ->
+            hasNotificationPerm = granted
+            if (!granted) {
+                NotificationHelper.openNotificationSettingsSafely(context)
+            }
+        }
     )
-    val canFullScreen = NotificationHelper.canUseFullScreenIntent(context)
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationPerm = NotificationHelper.hasNotificationPermission(context)
+                canFullScreen = NotificationHelper.canUseFullScreenIntent(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var currentMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             currentMillis = System.currentTimeMillis()
-            delay(15_000L)
+            delay(1_000L)
         }
     }
 
@@ -190,34 +209,66 @@ fun DashboardScreen(
                 BotanicalLeafDivider()
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = mamo.glassSurface,
-                    border = BorderStroke(1.dp, mamo.glassBorder),
-                    shadowElevation = 2.dp
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = mamo.glassSurface,
+                        border = BorderStroke(1.dp, mamo.glassBorder),
+                        shadowElevation = 2.dp
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarMonth,
-                            contentDescription = null,
-                            tint = mamo.goldBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = DateTimeUtils.formatDateHeader(currentMillis, strings.isArabic),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = mamo.textPrimary
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = null,
+                                tint = mamo.goldBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = DateTimeUtils.formatDateHeader(currentMillis, strings.isArabic),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = mamo.textPrimary
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = mamo.softMintBg,
+                        border = BorderStroke(1.dp, mamo.goldBright.copy(alpha = 0.45f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.testTag("dashboard_live_clock")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = mamo.goldBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = DateTimeUtils.formatLiveClock(currentMillis, strings.isArabic, is24Hour),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = mamo.goldBright
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Permission prompts if needed
+        // Permission prompts if needed (auto-requested on entry; safe non-crashing fallbacks)
         if (!hasNotificationPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             item {
                 GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
@@ -233,7 +284,13 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
-                            onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            onClick = {
+                                try {
+                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } catch (_: Exception) {
+                                    NotificationHelper.openNotificationSettingsSafely(context)
+                                }
+                            },
                             modifier = Modifier.testTag("dashboard_grant_notif_btn")
                         ) {
                             Text(strings.grantNotificationPerm)
@@ -259,10 +316,7 @@ fun DashboardScreen(
                         )
                         TextButton(
                             onClick = {
-                                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
+                                NotificationHelper.openFullScreenIntentSettingsSafely(context)
                             },
                             modifier = Modifier.testTag("dashboard_grant_fullscreen_btn")
                         ) {
@@ -495,7 +549,7 @@ fun DashboardScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = DateTimeUtils.formatTime(task.dueAtUtc, strings.isArabic),
+                                        text = DateTimeUtils.formatTime(task.dueAtUtc, strings.isArabic, is24Hour),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (task.status == TaskStatus.OVERDUE.name) mamo.danger else mamo.textSecondary
                                     )

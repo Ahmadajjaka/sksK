@@ -77,26 +77,41 @@ object DateTimeUtils {
         }.format(Date(millis))
     }
 
-    fun formatTime(millis: Long, isArabic: Boolean): String {
+    fun formatTime(millis: Long, isArabic: Boolean, is24Hour: Boolean = false): String {
         val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
-        return SimpleDateFormat("hh:mm a", locale).apply {
+        val pattern = if (is24Hour) "HH:mm" else "hh:mm a"
+        return SimpleDateFormat(pattern, locale).apply {
             timeZone = TimeZone.getDefault()
         }.format(Date(millis))
     }
 
-    fun formatClockDigital(millis: Long): String {
-        return SimpleDateFormat("HH:mm", Locale.ENGLISH).apply {
+    fun formatClockDigital(millis: Long, is24Hour: Boolean = true, isArabic: Boolean = false): String {
+        val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
+        val pattern = if (is24Hour) "HH:mm" else "hh:mm a"
+        return SimpleDateFormat(pattern, locale).apply {
             timeZone = TimeZone.getDefault()
         }.format(Date(millis))
     }
 
-    fun formatAlarmTime(hour: Int, minute: Int, isArabic: Boolean): String {
-        val cal = Calendar.getInstance().apply {
+    fun formatLiveClock(millis: Long, isArabic: Boolean, is24Hour: Boolean): String {
+        val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
+        val pattern = if (is24Hour) "HH:mm:ss" else "hh:mm:ss a"
+        return SimpleDateFormat(pattern, locale).apply {
+            timeZone = TimeZone.getDefault()
+        }.format(Date(millis))
+    }
+
+    fun formatAlarmTime(hour: Int, minute: Int, isArabic: Boolean, is24Hour: Boolean = false): String {
+        val zone = TimeZone.getDefault()
+        val cal = Calendar.getInstance(zone).apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
         }
         val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
-        return SimpleDateFormat("hh:mm a", locale).format(cal.time)
+        val pattern = if (is24Hour) "HH:mm" else "hh:mm a"
+        return SimpleDateFormat(pattern, locale).apply {
+            timeZone = zone
+        }.format(cal.time)
     }
 
     fun isMorning(millis: Long = System.currentTimeMillis()): Boolean {

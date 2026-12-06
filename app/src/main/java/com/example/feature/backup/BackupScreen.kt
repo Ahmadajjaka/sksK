@@ -42,6 +42,7 @@ fun BackupScreen(
     val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
 
     var showEncryptDialog by remember { mutableStateOf(false) }
     var passwordInput by remember { mutableStateOf("") }
@@ -97,7 +98,7 @@ fun BackupScreen(
                     Text(strings.neverBackedUp, style = MaterialTheme.typography.bodyMedium, color = mamo.textSecondary)
                 } else {
                     Text(
-                        text = "${DateTimeUtils.formatDateHeader(latest.createdAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(latest.createdAtUtc, strings.isArabic)}",
+                        text = "${DateTimeUtils.formatDateHeader(latest.createdAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(latest.createdAtUtc, strings.isArabic, is24Hour)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = mamo.textPrimary
                     )
@@ -210,7 +211,7 @@ fun BackupScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(entry.fileName, style = MaterialTheme.typography.titleMedium, color = mamo.textPrimary)
                             Text(
-                                text = "${DateTimeUtils.formatShortDate(entry.createdAtUtc, strings.isArabic)} ${DateTimeUtils.formatTime(entry.createdAtUtc, strings.isArabic)} • ${entry.sizeBytes / 1024 + 1} KB",
+                                text = "${DateTimeUtils.formatShortDate(entry.createdAtUtc, strings.isArabic)} ${DateTimeUtils.formatTime(entry.createdAtUtc, strings.isArabic, is24Hour)} • ${entry.sizeBytes / 1024 + 1} KB",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = mamo.goldAccent
                             )

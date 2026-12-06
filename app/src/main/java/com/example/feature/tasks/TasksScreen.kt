@@ -1,5 +1,6 @@
 package com.example.feature.tasks
 
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -58,10 +60,13 @@ fun TasksScreen(
     openEditorSignal: Int,
     onSaveTask: (TaskEntity, Boolean, Int) -> Unit,
     onToggleTask: (TaskEntity) -> Unit,
-    onDeleteTask: (TaskEntity) -> Unit
+    onDeleteTask: (TaskEntity) -> Unit,
+    onEditorSignalConsumed: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = DateFormat.is24HourFormat(context)
 
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -77,6 +82,7 @@ fun TasksScreen(
         if (openEditorSignal > 0) {
             editingTask = null
             showEditor = true
+            onEditorSignalConsumed()
         }
     }
 
@@ -329,7 +335,7 @@ fun TasksScreen(
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Text(
-                                                text = DateTimeUtils.formatTime(task.dueAtUtc, strings.isArabic),
+                                                text = DateTimeUtils.formatTime(task.dueAtUtc, strings.isArabic, is24Hour),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = if (task.status == TaskStatus.OVERDUE.name) mamo.danger else mamo.textSecondary
                                             )
@@ -440,8 +446,10 @@ fun NewTaskFullScreenSheet(
     onDismiss: () -> Unit,
     onSave: (TaskEntity, Boolean, Int) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = DateFormat.is24HourFormat(context)
 
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
@@ -455,7 +463,7 @@ fun NewTaskFullScreenSheet(
             if (initial?.dueAtUtc != null) {
                 timeInMillis = initial.dueAtUtc
             } else {
-                add(Calendar.HOUR_OF_DAY, 1)
+                add(Calendar.MINUTE, 5)
             }
         }
     }
@@ -477,8 +485,8 @@ fun NewTaskFullScreenSheet(
         }
         DateTimeUtils.formatDateHeader(c.timeInMillis, strings.isArabic)
     }
-    val selectedTimeDisplay = remember(hour, minute, strings.isArabic) {
-        DateTimeUtils.formatAlarmTime(hour, minute, strings.isArabic)
+    val selectedTimeDisplay = remember(hour, minute, strings.isArabic, is24Hour) {
+        DateTimeUtils.formatAlarmTime(hour, minute, strings.isArabic, is24Hour)
     }
 
     Dialog(
@@ -824,7 +832,8 @@ fun NewTaskFullScreenSheet(
                             priority = priority,
                             status = status,
                             categoryId = categoryId,
-                            recurrenceRule = recurrence
+                            recurrenceRule = recurrence,
+                            reminderLeadMinutes = 0
                         )
                         onSave(result, attachReminder, durationSeconds)
                     },

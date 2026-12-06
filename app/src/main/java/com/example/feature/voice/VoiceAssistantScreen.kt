@@ -96,8 +96,20 @@ fun VoiceAssistantScreen(
                     OutlinedButton(
                         onClick = {
                             try {
-                                context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+                                context.startActivity(
+                                    Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
                             } catch (_: Exception) {
+                                try {
+                                    context.startActivity(
+                                        Intent("com.android.settings.TTS_SETTINGS").apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                }
                             }
                         }
                     ) {
@@ -192,10 +204,11 @@ fun VoiceAssistantScreen(
                         "You have $pending remaining tasks and $completed completed tasks."
                     },
                     strings.upcomingEvents to if (nextEvent != null) {
+                        val is24Hour = android.text.format.DateFormat.is24HourFormat(context)
                         if (strings.isArabic) {
-                            "موعدك القادم ${nextEvent.title} الساعة ${DateTimeUtils.formatTime(nextEvent.startAtUtc, true)}"
+                            "موعدك القادم ${nextEvent.title} الساعة ${DateTimeUtils.formatTime(nextEvent.startAtUtc, true, is24Hour)}"
                         } else {
-                            "Your next event is ${nextEvent.title} at ${DateTimeUtils.formatTime(nextEvent.startAtUtc, false)}"
+                            "Your next event is ${nextEvent.title} at ${DateTimeUtils.formatTime(nextEvent.startAtUtc, false, is24Hour)}"
                         }
                     } else {
                         strings.noEventsToday

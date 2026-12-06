@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.example.MainActivity
+import com.example.core.backup.ReminderFallbackWorker
 import com.example.core.time.DateTimeUtils
 import com.example.data.local.entity.AlarmEntity
 import com.example.data.local.entity.ReminderEntity
@@ -63,6 +64,10 @@ object AlarmScheduler {
             pendingIntent = buildReminderPendingIntent(context, reminder.id),
             useAlarmClock = true
         )
+        try {
+            ReminderFallbackWorker.schedule(context, reminder.id, reminder.triggerAtUtc)
+        } catch (_: Exception) {
+        }
     }
 
     fun scheduleSnooze10MinReminder(context: Context, reminderId: Long): Long {
@@ -73,12 +78,17 @@ object AlarmScheduler {
             pendingIntent = buildReminderPendingIntent(context, reminderId),
             useAlarmClock = true
         )
+        try {
+            ReminderFallbackWorker.schedule(context, reminderId, triggerAt)
+        } catch (_: Exception) {
+        }
         return triggerAt
     }
 
     fun cancelReminder(context: Context, reminderId: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarmManager.cancel(buildReminderPendingIntent(context, reminderId))
+        ReminderFallbackWorker.cancel(context, reminderId)
     }
 
     fun scheduleTestNotificationIn5Seconds(

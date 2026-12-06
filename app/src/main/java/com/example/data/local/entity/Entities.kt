@@ -64,7 +64,7 @@ data class TaskEntity(
     val status: String = TaskStatus.NEW.name,
     val categoryId: Long? = null,
     val recurrenceRule: String = RecurrenceType.NONE.name,
-    val reminderLeadMinutes: Int = 15,
+    val reminderLeadMinutes: Int = 0,
     val completedAtUtc: Long? = null,
     val createdAtUtc: Long = System.currentTimeMillis()
 )

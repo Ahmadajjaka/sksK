@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,7 +35,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -38,6 +42,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.core.i18n.LocalStrings
 import com.example.data.local.entity.ReminderEntity
 import com.example.data.local.entity.ReminderSourceType
+import com.example.system.NotificationHelper
 import com.example.feature.alarms.AlarmsScreen
 import com.example.feature.backup.BackupScreen
 import com.example.feature.calendar.CalendarScreen
@@ -161,6 +166,7 @@ private fun MainShellScaffold(
     state: MamoUiState.Ready,
     statusBanner: String?
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
     val navController = rememberNavController()
@@ -176,6 +182,45 @@ private fun MainShellScaffold(
     var noteEditorSignal by remember { mutableIntStateOf(0) }
     var habitEditorSignal by remember { mutableIntStateOf(0) }
     var showReminderDialog by remember { mutableStateOf(false) }
+
+    val autoNotificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { }
+    )
+    var askedNotificationOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!askedNotificationOnce &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context)
+        ) {
+            askedNotificationOnce = true
+            try {
+                autoNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun navigateToTopTab(route: MamoRoute) {
+        if (route == MamoRoute.Dashboard) {
+            val popped = navController.popBackStack<MamoRoute.Dashboard>(inclusive = false)
+            if (!popped) {
+                navController.navigate(MamoRoute.Dashboard) {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo<MamoRoute.Dashboard> {
+                    inclusive = false
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     LaunchedEffect(statusBanner) {
         if (!statusBanner.isNullOrBlank()) {
@@ -238,13 +283,7 @@ private fun MainShellScaffold(
                                     val selected = currentDest?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = {
-                                            navController.navigate(tab.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
+                                        onClick = { navigateToTopTab(tab.route) },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -284,13 +323,7 @@ private fun MainShellScaffold(
                                 val selected = currentDest?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    onClick = { navigateToTopTab(tab.route) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -341,38 +374,20 @@ private fun MainShellScaffold(
                                             )
                                         }
                                     },
-                                    onOpenProfileSettings = {
-                                        navController.navigate(MamoRoute.Settings) {
-                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    onOpenTasks = {
-                                        navController.navigate(MamoRoute.Tasks) {
-                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    onOpenCalendar = {
-                                        navController.navigate(MamoRoute.Calendar) {
-                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    onOpenProfileSettings = { navigateToTopTab(MamoRoute.Settings) },
+                                    onOpenTasks = { navigateToTopTab(MamoRoute.Tasks) },
+                                    onOpenCalendar = { navigateToTopTab(MamoRoute.Calendar) },
                                     onOpenNotes = { navController.navigate(MamoRoute.Notes) },
                                     onOpenHabits = { navController.navigate(MamoRoute.Habits) },
                                     onQuickAdd = { target ->
                                         when (target) {
                                             QuickAddTarget.TASK -> {
                                                 taskEditorSignal++
-                                                navController.navigate(MamoRoute.Tasks)
+                                                navigateToTopTab(MamoRoute.Tasks)
                                             }
                                             QuickAddTarget.EVENT -> {
                                                 eventEditorSignal++
-                                                navController.navigate(MamoRoute.Calendar)
+                                                navigateToTopTab(MamoRoute.Calendar)
                                             }
                                             QuickAddTarget.NOTE -> {
                                                 noteEditorSignal++
@@ -398,7 +413,8 @@ private fun MainShellScaffold(
                                         viewModel.saveTask(task, withReminder, durationSec)
                                     },
                                     onToggleTask = { viewModel.toggleTask(it) },
-                                    onDeleteTask = { viewModel.deleteTask(it) }
+                                    onDeleteTask = { viewModel.deleteTask(it) },
+                                    onEditorSignalConsumed = { taskEditorSignal = 0 }
                                 )
                             }
 
@@ -408,7 +424,8 @@ private fun MainShellScaffold(
                                     openEditorSignal = eventEditorSignal,
                                     onSaveEvent = { viewModel.saveEvent(it) },
                                     onDeleteEvent = { viewModel.deleteEvent(it) },
-                                    onOpenProfileSettings = { navController.navigate(MamoRoute.Settings) }
+                                    onOpenProfileSettings = { navigateToTopTab(MamoRoute.Settings) },
+                                    onEditorSignalConsumed = { eventEditorSignal = 0 }
                                 )
                             }
 

@@ -104,6 +104,12 @@ interface ReminderDao {
     @Delete
     suspend fun delete(reminder: ReminderEntity)
 
+    @Query("SELECT * FROM reminders WHERE sourceType = :sourceType AND sourceId = :sourceId AND isDismissed = 0")
+    suspend fun getActiveBySource(sourceType: String, sourceId: Long): List<ReminderEntity>
+
+    @Query("DELETE FROM reminders WHERE sourceType = :sourceType AND sourceId = :sourceId")
+    suspend fun deleteBySource(sourceType: String, sourceId: Long)
+
     @Query("DELETE FROM reminders")
     suspend fun deleteAll()
 }

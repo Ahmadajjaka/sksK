@@ -2,11 +2,13 @@ package com.example.feature.alarms
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -49,17 +51,36 @@ fun AlarmsScreen(
     onDeleteAlarm: (AlarmEntity) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+    val is24Hour = DateFormat.is24HourFormat(context)
 
     var hasNotificationPerm by remember { mutableStateOf(NotificationHelper.hasNotificationPermission(context)) }
+    var canExact by remember { mutableStateOf(AlarmScheduler.canScheduleExact(context)) }
+    var canFullScreen by remember { mutableStateOf(NotificationHelper.canUseFullScreenIntent(context)) }
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { granted -> hasNotificationPerm = granted }
+        onResult = { granted ->
+            hasNotificationPerm = granted
+            if (!granted) {
+                NotificationHelper.openNotificationSettingsSafely(context)
+            }
+        }
     )
 
-    val canExact = AlarmScheduler.canScheduleExact(context)
-    val canFullScreen = NotificationHelper.canUseFullScreenIntent(context)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotificationPerm = NotificationHelper.hasNotificationPermission(context)
+                canExact = AlarmScheduler.canScheduleExact(context)
+                canFullScreen = NotificationHelper.canUseFullScreenIntent(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
@@ -89,7 +110,13 @@ fun AlarmsScreen(
                                 color = mamo.warning,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                            TextButton(onClick = {
+                                try {
+                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } catch (_: Exception) {
+                                    NotificationHelper.openNotificationSettingsSafely(context)
+                                }
+                            }) {
                                 Text(strings.grantNotificationPerm)
                             }
                         }
@@ -112,10 +139,7 @@ fun AlarmsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
+                                NotificationHelper.openExactAlarmSettingsSafely(context)
                             }) {
                                 Text(strings.grantExactAlarm)
                             }
@@ -139,10 +163,7 @@ fun AlarmsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {
-                                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
+                                NotificationHelper.openFullScreenIntentSettingsSafely(context)
                             }) {
                                 Text(strings.grantFullScreenPerm)
                             }
@@ -215,7 +236,7 @@ fun AlarmsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = DateTimeUtils.formatAlarmTime(alarm.hour, alarm.minute, strings.isArabic),
+                                    text = DateTimeUtils.formatAlarmTime(alarm.hour, alarm.minute, strings.isArabic, is24Hour),
                                     style = MaterialTheme.typography.displayMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (alarm.isEnabled) mamo.goldBright else mamo.textSecondary

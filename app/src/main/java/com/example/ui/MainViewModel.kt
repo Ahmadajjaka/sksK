@@ -301,15 +301,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             val id = repository.saveTask(task)
+            repository.getActiveRemindersBySource(ReminderSourceType.TASK.name, id).forEach {
+                AlarmScheduler.cancelReminder(app, it.id)
+            }
+            repository.deleteRemindersBySource(ReminderSourceType.TASK.name, id)
+
             val due = task.dueAtUtc
             if (createReminder && due != null && task.status != TaskStatus.COMPLETED.name) {
-                val trigger = due - (task.reminderLeadMinutes * 60_000L)
-                if (trigger > System.currentTimeMillis()) {
-                    val dur = reminderDurationSeconds ?: repository.getSettingsOnce().defaultAlertDurationSeconds
+                val now = System.currentTimeMillis()
+                val leadMs = task.reminderLeadMinutes.coerceAtLeast(0) * 60_000L
+                val rawTrigger = due - leadMs
+                val trigger = when {
+                    rawTrigger > now -> rawTrigger
+                    due >= now - 60_000L -> now + 5_000L
+                    else -> null
+                }
+                if (trigger != null) {
+                    val settings = repository.getSettingsOnce()
+                    val dur = reminderDurationSeconds ?: settings.defaultAlertDurationSeconds
+                    val defaultBody = if (settings.languageCode == "ar") {
+                        "حان وقت إنجاز مهمتك"
+                    } else {
+                        "Time to finish your task"
+                    }
                     val remId = repository.saveReminder(
                         ReminderEntity(
                             title = task.title,
-                            message = task.description,
+                            message = task.description.ifBlank { defaultBody },
                             triggerAtUtc = trigger,
                             sourceType = ReminderSourceType.TASK.name,
                             sourceId = id,
@@ -323,19 +341,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleTask(task: TaskEntity) {
-        viewModelScope.launch { repository.toggleTaskCompletion(task) }
+        viewModelScope.launch {
+            repository.toggleTaskCompletion(task)
+            if (task.status != TaskStatus.COMPLETED.name) {
+                repository.getActiveRemindersBySource(ReminderSourceType.TASK.name, task.id).forEach {
+                    AlarmScheduler.cancelReminder(app, it.id)
+                }
+                repository.deleteRemindersBySource(ReminderSourceType.TASK.name, task.id)
+            }
+        }
     }
 
     fun deleteTask(task: TaskEntity) {
-        viewModelScope.launch { repository.deleteTask(task) }
+        viewModelScope.launch {
+            repository.getActiveRemindersBySource(ReminderSourceType.TASK.name, task.id).forEach {
+                AlarmScheduler.cancelReminder(app, it.id)
+            }
+            repository.deleteRemindersBySource(ReminderSourceType.TASK.name, task.id)
+            repository.deleteTask(task)
+        }
     }
 
     // --- Events ---
     fun saveEvent(event: EventEntity) {
         viewModelScope.launch {
             val id = repository.saveEvent(event)
-            val trigger = event.startAtUtc - (event.reminderOffsetMinutes * 60_000L)
-            if (trigger > System.currentTimeMillis() && event.reminderOffsetMinutes >= 0) {
+            repository.getActiveRemindersBySource(ReminderSourceType.EVENT.name, id).forEach {
+                AlarmScheduler.cancelReminder(app, it.id)
+            }
+            repository.deleteRemindersBySource(ReminderSourceType.EVENT.name, id)
+
+            val now = System.currentTimeMillis()
+            val rawTrigger = event.startAtUtc - (event.reminderOffsetMinutes.coerceAtLeast(0) * 60_000L)
+            val trigger = when {
+                event.reminderOffsetMinutes < 0 -> null
+                rawTrigger > now -> rawTrigger
+                event.startAtUtc > now -> event.startAtUtc
+                else -> null
+            }
+            if (trigger != null) {
                 val dur = repository.getSettingsOnce().defaultAlertDurationSeconds
                 val remId = repository.saveReminder(
                     ReminderEntity(
@@ -353,7 +397,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteEvent(event: EventEntity) {
-        viewModelScope.launch { repository.deleteEvent(event) }
+        viewModelScope.launch {
+            repository.getActiveRemindersBySource(ReminderSourceType.EVENT.name, event.id).forEach {
+                AlarmScheduler.cancelReminder(app, it.id)
+            }
+            repository.deleteRemindersBySource(ReminderSourceType.EVENT.name, event.id)
+            repository.deleteEvent(event)
+        }
     }
 
     // --- Alarms ---

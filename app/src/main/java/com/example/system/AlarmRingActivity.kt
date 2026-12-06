@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +71,14 @@ class AlarmRingActivity : ComponentActivity() {
             var durationSeconds by remember { mutableIntStateOf(extraDuration) }
             var remainingSeconds by remember { mutableIntStateOf(extraDuration) }
             var audioStopped by remember { mutableStateOf(false) }
+            var currentClockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(1000L)
+                    currentClockMillis = System.currentTimeMillis()
+                }
+            }
 
             val isReminder = alertType == AlarmTriggerReceiver.ALERT_TYPE_REMINDER
 
@@ -176,8 +185,10 @@ class AlarmRingActivity : ComponentActivity() {
 
                             Spacer(modifier = Modifier.height(18.dp))
 
+                            val ringContext = LocalContext.current
+                            val is24Hour = android.text.format.DateFormat.is24HourFormat(ringContext)
                             Text(
-                                text = DateTimeUtils.formatClockDigital(System.currentTimeMillis()),
+                                text = DateTimeUtils.formatClockDigital(currentClockMillis, is24Hour, isArabic),
                                 style = MaterialTheme.typography.displayLarge,
                                 color = mamo.goldBright
                             )
