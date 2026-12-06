@@ -1,174 +1,167 @@
-
 name: Build MAMO LIFE APK
 
 on:
-  workflow_dispatch:
+workflow_dispatch:
 
-  push:
-    branches:
-      - main
-    paths:
-      - "app/**"
-      - "gradle/**"
-      - "*.gradle"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - "gradlew"
-      - ".github/workflows/build-apk.yml"
+push:
+branches:
+- main
+paths:
+- "app/"
+- "gradle/"
+- ".gradle"
+- ".gradle.kts"
+- "gradle.properties"
+- "gradlew"
+- ".github/workflows/build-apk.yml"
 
 permissions:
-  contents: write
-  actions: write
+contents: write
+actions: write
 
 concurrency:
-  group: mamo-life-apk-build
-  cancel-in-progress: false
+group: mamo-life-apk-build
+cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build, Verify and Publish APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+build:
+name: Build, Verify and Publish APK
+runs-on: ubuntu-latest
+timeout-minutes: 45
 
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+steps:
+  - name: Checkout source
+    uses: actions/checkout@v4
 
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
+  - name: Set up Java 21
+    uses: actions/setup-java@v5
+    with:
+      distribution: temurin
+      java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
+  - name: Set up Android SDK
+    uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -e
+  - name: Install Android SDK packages
+    shell: bash
+    run: |
+      set -euo pipefail
 
-          yes | sdkmanager --licenses >/dev/null
+      sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-36" \
+        "build-tools;36.0.0"
 
-          sdkmanager \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+  - name: Restore permanent debug signing key
+    shell: bash
+    env:
+      DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+    run: |
+      set -euo pipefail
 
-      - name: Restore permanent debug signing key
-        shell: bash
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
+      if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+        echo "ERROR: DEBUG_KEYSTORE_BASE64 secret is missing."
+        exit 1
+      fi
 
-          if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            echo "ERROR: DEBUG_KEYSTORE_BASE64 secret is missing."
-            exit 1
-          fi
+      printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
 
-          echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+      test -s debug.keystore
 
-          test -s debug.keystore
+      mkdir -p "$HOME/.android"
+      cp debug.keystore "$HOME/.android/debug.keystore"
 
-          mkdir -p "$HOME/.android"
+      keytool -list \
+        -alias androiddebugkey \
+        -keystore debug.keystore \
+        -storepass android
 
-          cp debug.keystore "$HOME/.android/debug.keystore"
+      echo "Permanent debug signing key verified."
 
-          keytool -list \
-            -alias androiddebugkey \
-            -keystore debug.keystore \
-            -storepass android
+  - name: Make Gradle wrapper executable
+    run: chmod +x ./gradlew
 
-          echo "Permanent debug signing key verified."
+  - name: Check Gradle version
+    run: ./gradlew --version
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
+  - name: Build clean debug APK
+    shell: bash
+    run: |
+      set -euo pipefail
 
-      - name: Check Gradle version
-        run: ./gradlew --version
+      ./gradlew \
+        --no-daemon \
+        --stacktrace \
+        clean \
+        assembleDebug
 
-      - name: Build clean debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
+  - name: Verify APK integrity and signature
+    shell: bash
+    run: |
+      set -euo pipefail
 
-          ./gradlew \
-            --no-daemon \
-            --stacktrace \
-            clean \
-            assembleDebug
+      APK="app/build/outputs/apk/debug/app-debug.apk"
+      APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+      ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
 
-      - name: Verify APK integrity and signature
-        shell: bash
-        run: |
-          set -euo pipefail
+      test -s "$APK"
+      test -x "$APKSIGNER"
+      test -x "$ZIPALIGN"
 
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+      echo "Checking APK ZIP integrity..."
+      unzip -t "$APK"
 
-          test -s "$APK"
-          test -x "$APKSIGNER"
-          test -x "$ZIPALIGN"
+      echo "Checking APK alignment..."
+      "$ZIPALIGN" -c -v 4 "$APK"
 
-          echo "Checking APK ZIP integrity..."
-          unzip -t "$APK"
+      echo "Verifying APK signature..."
+      "$APKSIGNER" verify --verbose --print-certs "$APK"
 
-          echo "Checking APK alignment..."
-          "$ZIPALIGN" -c -v 4 "$APK"
+      mkdir -p release
 
-          echo "Verifying APK signature..."
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
+      OUT="release/MAMO-LIFE-${GITHUB_RUN_NUMBER}.apk"
 
-          mkdir -p release
+      cp "$APK" "$OUT"
 
-          OUT="release/MAMO-LIFE-${GITHUB_RUN_NUMBER}.apk"
+      unzip -t "$OUT"
+      "$APKSIGNER" verify --verbose --print-certs "$OUT"
 
-          cp "$APK" "$OUT"
+      sha256sum "$OUT" | tee release/SHA256SUMS.txt
 
-          unzip -t "$OUT"
-          "$APKSIGNER" verify --verbose "$OUT"
+      echo "APK_SIZE=$(du -h "$OUT" | cut -f1)" >> "$GITHUB_ENV"
 
-          sha256sum "$OUT" | tee release/SHA256SUMS.txt
+      echo "APK verification completed successfully."
 
-          echo "APK_SIZE=$(du -h "$OUT" | cut -f1)" >> "$GITHUB_ENV"
+  - name: Upload APK artifact
+    uses: actions/upload-artifact@v4
+    with:
+      name: MAMO-LIFE-APK-${{ github.run_number }}
+      path: |
+        release/MAMO-LIFE-${{ github.run_number }}.apk
+        release/SHA256SUMS.txt
+      if-no-files-found: error
+      retention-days: 30
+      compression-level: 0
 
-          echo "APK verification completed successfully."
+  - name: Publish downloadable GitHub Release
+    uses: softprops/action-gh-release@v2
+    with:
+      tag_name: mamo-life-build-${{ github.run_number }}
+      name: MAMO LIFE Build ${{ github.run_number }}
+      body: |
+        MAMO LIFE Android APK
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: MAMO-LIFE-APK-${{ github.run_number }}
-          path: |
-            release/MAMO-LIFE-${{ github.run_number }}.apk
-            release/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
-          compression-level: 0
+        Build: ${{ github.run_number }}
+        Commit: ${{ github.sha }}
+        APK Size: ${{ env.APK_SIZE }}
 
-      - name: Publish downloadable GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: mamo-life-build-${{ github.run_number }}
-          name: MAMO LIFE Build ${{ github.run_number }}
-          body: |
-            MAMO LIFE Android APK
-
-            Build: ${{ github.run_number }}
-            Commit: ${{ github.sha }}
-            APK Size: ${{ env.APK_SIZE }}
-
-            APK integrity: Verified
-            APK signature: Verified
-            SHA256: See SHA256SUMS.txt
-          files: |
-            release/MAMO-LIFE-${{ github.run_number }}.apk
-            release/SHA256SUMS.txt
-          overwrite_files: true
-          make_latest: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        APK integrity: Verified
+        APK signature: Verified
+        SHA256: See SHA256SUMS.txt
+      files: |
+        release/MAMO-LIFE-${{ github.run_number }}.apk
+        release/SHA256SUMS.txt
+      overwrite_files: true
+      make_latest: true
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
