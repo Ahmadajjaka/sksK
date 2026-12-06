@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      # 1. Download project
+      # 1. Checkout project
       - name: Checkout source
         uses: actions/checkout@v4
 
@@ -41,7 +41,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # 3. Use preinstalled Android SDK
+      # 3. Configure Android SDK
       - name: Configure Android SDK
         shell: bash
         run: |
@@ -50,7 +50,7 @@ jobs:
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 
           if [ ! -d "$SDK" ]; then
-            echo "ERROR: Android SDK directory not found: $SDK"
+            echo "ERROR: Android SDK not found: $SDK"
             exit 1
           fi
 
@@ -60,15 +60,15 @@ jobs:
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/build-tools/36.0.0" >> "$GITHUB_PATH"
 
-          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" \
+            -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
 
           if [ -z "$SDKMANAGER" ]; then
             echo "ERROR: sdkmanager not found."
             exit 1
           fi
 
-          echo "Using SDK: $SDK"
-          echo "Using sdkmanager: $SDKMANAGER"
+          echo "Installing Android SDK packages..."
 
           "$SDKMANAGER" --sdk_root="$SDK" --install \
             "platform-tools" \
@@ -81,7 +81,7 @@ jobs:
 
           echo "Android SDK configured successfully."
 
-      # 4. Restore the same permanent signing key
+      # 4. Restore permanent signing key
       - name: Restore permanent debug signing key
         shell: bash
         env:
@@ -101,20 +101,35 @@ jobs:
 
           test -s "$HOME/.android/debug.keystore"
 
+          echo "Checking permanent signing key..."
+
           keytool -list \
             -alias androiddebugkey \
             -keystore "$HOME/.android/debug.keystore" \
             -storepass android
 
-          echo "Permanent signing key restored successfully."
+          # IMPORTANT:
+          # Gradle app/build.gradle.kts expects this exact location.
+          cp "$HOME/.android/debug.keystore" \
+            "$GITHUB_WORKSPACE/debug.keystore"
 
-      # 5. Gradle wrapper
+          test -s "$GITHUB_WORKSPACE/debug.keystore"
+
+          echo "Permanent key restored and copied successfully."
+
+      # 5. Prepare Gradle
       - name: Prepare Gradle
         shell: bash
         run: |
           set -euo pipefail
+
           chmod +x ./gradlew
+
+          echo "Checking Gradle..."
           ./gradlew --version
+
+          echo "Checking signing key location..."
+          test -s "$GITHUB_WORKSPACE/debug.keystore"
 
       # 6. Build APK
       - name: Build clean debug APK
@@ -149,7 +164,7 @@ jobs:
           echo "Checking APK alignment..."
           "$ZIPALIGN" -c -v 4 "$APK"
 
-          echo "Checking APK signature and certificate fingerprints..."
+          echo "Checking APK signature..."
           "$APKSIGNER" verify --verbose --print-certs "$APK"
 
           mkdir -p release
@@ -163,11 +178,12 @@ jobs:
           echo "Calculating SHA256..."
           sha256sum "$OUT" | tee release/SHA256SUMS.txt
 
-          echo "APK_SIZE=$(du -h "$OUT" | cut -f1)" >> "$GITHUB_ENV"
+          APK_SIZE="$(du -h "$OUT" | cut -f1)"
+          echo "APK_SIZE=$APK_SIZE" >> "$GITHUB_ENV"
 
           echo "APK verification completed successfully."
 
-      # 8. Upload APK
+      # 8. Upload APK artifact
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -179,7 +195,7 @@ jobs:
           retention-days: 30
           compression-level: 0
 
-      # 9. Publish downloadable release
+      # 9. Publish GitHub Release
       - name: Publish downloadable GitHub Release
         uses: softprops/action-gh-release@v2
         with:
