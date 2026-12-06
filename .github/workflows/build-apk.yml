@@ -3,6 +3,7 @@ name: Build MAMO LIFE APK
 
 on:
   workflow_dispatch:
+
   push:
     branches:
       - main
@@ -49,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          sdkmanager --licenses </dev/null
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Restore permanent debug signing key
@@ -58,27 +59,37 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
+
           mkdir -p "$HOME/.android"
 
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
           elif [ -f debug.keystore ]; then
-            cp debug.keystore "$HOME/.android/debug.keystore"
+            echo "Using existing repository keystore."
           else
-            echo "ERROR: Permanent signing key not found."
+            echo "ERROR: DEBUG_KEYSTORE_BASE64 secret is missing."
             exit 1
           fi
 
-          test -s "$HOME/.android/debug.keystore"
+          test -s debug.keystore
+
+          # Put the same permanent key in both locations.
+          cp debug.keystore "$HOME/.android/debug.keystore"
+
+          # Verify the keystore password and certificate.
           keytool -list \
-            -keystore "$HOME/.android/debug.keystore" \
+            -keystore debug.keystore \
             -storepass android
+
+          echo "Permanent signing key restored successfully."
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
       - name: Build clean debug APK
+        shell: bash
         run: |
+          set -euo pipefail
           ./gradlew --no-daemon --stacktrace clean assembleDebug
 
       - name: Verify APK integrity and signature
@@ -95,19 +106,28 @@ jobs:
             exit 1
           fi
 
+          echo "Checking APK ZIP integrity..."
           unzip -t "$APK"
+
+          echo "Checking APK alignment..."
           "$ZIPALIGN" -c -v 4 "$APK"
+
+          echo "Verifying APK signature..."
           "$APKSIGNER" verify --verbose --print-certs "$APK"
 
           mkdir -p release
-          OUT="release/MAMO-LIFE-${GITHUB_RUN_NUMBER}.apk"
 
+          OUT="release/MAMO-LIFE-${GITHUB_RUN_NUMBER}.apk"
           cp "$APK" "$OUT"
+
           unzip -t "$OUT"
           "$APKSIGNER" verify --verbose "$OUT"
 
           sha256sum "$OUT" | tee release/SHA256SUMS.txt
+
           echo "APK_SIZE=$(du -h "$OUT" | cut -f1)" >> "$GITHUB_ENV"
+
+          echo "APK verification completed successfully."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
