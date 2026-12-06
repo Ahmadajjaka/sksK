@@ -50,8 +50,13 @@ jobs:
         shell: bash
         run: |
           set -e
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+          yes | sdkmanager --licenses >/dev/null
+
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Restore permanent debug signing key
         shell: bash
@@ -60,37 +65,42 @@ jobs:
         run: |
           set -euo pipefail
 
-          mkdir -p "$HOME/.android"
-
-          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          elif [ -f debug.keystore ]; then
-            echo "Using existing repository keystore."
-          else
+          if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             echo "ERROR: DEBUG_KEYSTORE_BASE64 secret is missing."
             exit 1
           fi
 
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+
           test -s debug.keystore
 
-          # Put the same permanent key in both locations.
+          mkdir -p "$HOME/.android"
+
           cp debug.keystore "$HOME/.android/debug.keystore"
 
-          # Verify the keystore password and certificate.
           keytool -list \
+            -alias androiddebugkey \
             -keystore debug.keystore \
             -storepass android
 
-          echo "Permanent signing key restored successfully."
+          echo "Permanent debug signing key verified."
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
+
+      - name: Check Gradle version
+        run: ./gradlew --version
 
       - name: Build clean debug APK
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --stacktrace clean assembleDebug
+
+          ./gradlew \
+            --no-daemon \
+            --stacktrace \
+            clean \
+            assembleDebug
 
       - name: Verify APK integrity and signature
         shell: bash
@@ -101,10 +111,9 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
 
-          if [ ! -s "$APK" ]; then
-            echo "ERROR: APK missing or empty."
-            exit 1
-          fi
+          test -s "$APK"
+          test -x "$APKSIGNER"
+          test -x "$ZIPALIGN"
 
           echo "Checking APK ZIP integrity..."
           unzip -t "$APK"
@@ -118,6 +127,7 @@ jobs:
           mkdir -p release
 
           OUT="release/MAMO-LIFE-${GITHUB_RUN_NUMBER}.apk"
+
           cp "$APK" "$OUT"
 
           unzip -t "$OUT"
