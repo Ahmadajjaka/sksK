@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "MAMO LIFE"
+rootProject.name = "My Day"
 
 include(":app")

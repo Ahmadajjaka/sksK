@@ -119,7 +119,8 @@ data class ReminderEntity(
     val sourceId: Long = 0L,
     val isTriggered: Boolean = false,
     val isDismissed: Boolean = false,
-    val soundUri: String? = null
+    val soundUri: String? = null,
+    val durationSeconds: Int = 60
 )
 
 // 5. Alarms
@@ -140,7 +141,8 @@ data class AlarmEntity(
     val volume: Float = 0.85f,
     val snoozeMinutes: Int = 10,
     val lastFiredUtc: Long? = null,
-    val historyLogJson: String = "[]"
+    val historyLogJson: String = "[]",
+    val durationSeconds: Int = 60
 )
 
 // 6. Events
@@ -242,7 +244,7 @@ data class HabitRecordEntity(
 data class SettingsEntity(
     @PrimaryKey val id: Int = 1,
     val languageCode: String = "ar",
-    val themeMode: String = "DARK",
+    val themeMode: String = "LIGHT",
     val fontScale: Float = 1.0f,
     val notificationsEnabled: Boolean = true,
     val overdueAlertsEnabled: Boolean = true,
@@ -251,7 +253,9 @@ data class SettingsEntity(
     val userName: String = "",
     val onboardingCompleted: Boolean = false,
     val backupIntervalHours: Int = 24,
-    val backupTreeUri: String? = null
+    val backupTreeUri: String? = null,
+    val defaultAlertDurationSeconds: Int = 60,
+    val galaxyMotionEnabled: Boolean = true
 )
 
 // 11. MusicSettings

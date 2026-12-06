@@ -61,6 +61,12 @@
                 <action android:name="com.example.ACTION_TRIGGER_REMINDER" />
                 <action android:name="com.example.ACTION_SNOOZE_ALARM" />
                 <action android:name="com.example.ACTION_DISMISS_ALARM" />
+                <action android:name="com.example.ACTION_SNOOZE_10M_REMINDER" />
+                <action android:name="com.example.ACTION_REMIND_ONE_HOUR" />
+                <action android:name="com.example.ACTION_FINISH_REMINDER" />
+                <action android:name="com.example.ACTION_TEST_OUTSIDE_NOTIFICATION" />
+                <action android:name="com.example.ACTION_DISMISS_TEST_NOTIF" />
+                <action android:name="com.example.ACTION_SNOOZE_TEST_NOTIF" />
             </intent-filter>
         </receiver>
 

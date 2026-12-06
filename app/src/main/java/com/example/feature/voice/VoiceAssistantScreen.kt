@@ -137,9 +137,9 @@ fun VoiceAssistantScreen(
                             voiceAssistant.stop()
                         } else {
                             val testText = if (strings.isArabic) {
-                                "مرحباً، هذا اختبار للصوت العربي المحلي في تطبيق MAMO LIFE."
+                                "مرحباً، هذا اختبار للصوت العربي المحلي في تطبيق ماي داي."
                             } else {
-                                "Hello, this is a local offline voice test for MAMO LIFE."
+                                "Hello, this is a local offline voice test for My Day."
                             }
                             voiceAssistant.speak(testText, strings.isArabic, state.musicSettings.masterVolume)
                         }

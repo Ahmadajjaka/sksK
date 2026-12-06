@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/mamo_icon_foreground_1796510940676"
+        android:drawable="@drawable/myday_app_icon_1796541800254"
         android:gravity="center" />
 </layer-list>

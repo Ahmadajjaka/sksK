@@ -3,9 +3,12 @@ package com.example
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.backup.BackupManager
@@ -20,6 +23,8 @@ import com.example.data.local.MamoDatabase
 import com.example.data.local.entity.*
 import com.example.data.repository.MamoRepository
 import com.example.feature.settings.SettingsScreen
+import com.example.feature.sounds.SoundsScreen
+import com.example.core.audio.LocalMediaPlayerManager
 import com.example.system.AlarmScheduler
 import com.example.system.SystemEventReceiver
 import com.example.ui.MamoUiState
@@ -70,9 +75,11 @@ class MamoLifeRobolectricTest {
         )
         val permissions = info.requestedPermissions?.toList().orEmpty()
         assertFalse(
-            "MAMO LIFE must never request INTERNET permission",
+            "My Day must never request INTERNET permission",
             permissions.contains(Manifest.permission.INTERNET)
         )
+        assertEquals("My Day", context.getString(R.string.app_name))
+        assertEquals("مع أطيب التحيات،\nأحمد نوار المامو", ArabicStrings.designerSignature)
     }
 
     @Test
@@ -196,7 +203,9 @@ class MamoLifeRobolectricTest {
 
     @Test
     fun `settings screen switches language and theme mode`() {
-        var currentSettings = SettingsEntity(languageCode = "ar", themeMode = "DARK")
+        var currentSettings by androidx.compose.runtime.mutableStateOf(
+            SettingsEntity(languageCode = "ar", themeMode = "DARK")
+        )
         composeRule.setContent {
             MamoLifeTheme(darkTheme = currentSettings.themeMode == "DARK") {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -229,12 +238,108 @@ class MamoLifeRobolectricTest {
             }
         }
 
-        composeRule.onNodeWithTag("lang_en_chip").performClick()
+        composeRule.onNodeWithTag("lang_en_chip").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals("en", currentSettings.languageCode)
 
-        composeRule.onNodeWithTag("theme_light_chip").performClick()
+        composeRule.onNodeWithTag("theme_light_chip").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals("LIGHT", currentSettings.themeMode)
+
+        composeRule.onNodeWithTag("galaxy_motion_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(currentSettings.galaxyMotionEnabled)
+    }
+
+    @Test
+    fun `room v3 alert duration and reminder one hour fields persist`() = runTest {
+        repo.ensureDefaults()
+        val settings = repo.getSettingsOnce()
+        assertEquals(60, settings.defaultAlertDurationSeconds)
+        assertTrue(settings.galaxyMotionEnabled)
+
+        repo.updateSettings(settings.copy(defaultAlertDurationSeconds = 120, galaxyMotionEnabled = false))
+        val updatedSettings = repo.getSettingsOnce()
+        assertEquals(120, updatedSettings.defaultAlertDurationSeconds)
+        assertFalse(updatedSettings.galaxyMotionEnabled)
+
+        val remId = repo.saveReminder(
+            ReminderEntity(
+                title = "اختبار التذكير",
+                triggerAtUtc = System.currentTimeMillis() + 600_000L,
+                durationSeconds = 0
+            )
+        )
+        val savedRem = repo.getReminderById(remId)
+        assertNotNull(savedRem)
+        assertEquals(0, savedRem!!.durationSeconds)
+
+        val alarmId = repo.saveAlarm(
+            AlarmEntity(
+                label = "اختبار المنبه",
+                hour = 6,
+                minute = 30,
+                durationSeconds = 120
+            )
+        )
+        val savedAlarm = repo.getAlarmById(alarmId)
+        assertNotNull(savedAlarm)
+        assertEquals(120, savedAlarm!!.durationSeconds)
+    }
+
+    @Test
+    fun `sounds screen updates default alert duration`() {
+        var currentSettings = SettingsEntity(defaultAlertDurationSeconds = 60)
+        val player = LocalMediaPlayerManager(context)
+        composeRule.setContent {
+            MamoLifeTheme(darkTheme = true) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalStrings provides ArabicStrings) {
+                    SoundsScreen(
+                        state = MamoUiState.Ready(
+                            settings = currentSettings,
+                            security = AppSecurityEntity(),
+                            musicSettings = MusicSettingsEntity(),
+                            categories = emptyList(),
+                            tasks = emptyList(),
+                            notes = emptyList(),
+                            reminders = emptyList(),
+                            alarms = emptyList(),
+                            events = emptyList(),
+                            goals = emptyList(),
+                            habits = emptyList(),
+                            habitRecords = emptyList(),
+                            backupHistory = emptyList(),
+                            dailyStatistics = emptyList()
+                        ),
+                        mediaPlayer = player,
+                        onUpdateMusic = {},
+                        onUpdateSettings = { fn -> currentSettings = fn(currentSettings) },
+                        onBanner = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("default_duration_120").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(120, currentSettings.defaultAlertDurationSeconds)
+
+        composeRule.onNodeWithTag("default_duration_0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, currentSettings.defaultAlertDurationSeconds)
+    }
+
+    @Test
+    fun `outside app notification and 10m snooze scheduler create channels and future triggers`() {
+        com.example.system.NotificationHelper.ensureChannels(context)
+        val snoozeAt = AlarmScheduler.scheduleSnooze10MinReminder(context, reminderId = 42L)
+        assertTrue(snoozeAt > System.currentTimeMillis() + 500_000L)
+
+        val testNotifAt = AlarmScheduler.scheduleTestNotificationIn5Seconds(
+            context = context,
+            title = "إنهاء التقرير",
+            message = ArabicStrings.notifTimeToFinish
+        )
+        assertTrue(testNotifAt >= System.currentTimeMillis() + 3_000L)
     }
 }

@@ -9,6 +9,7 @@ import androidx.work.WorkerParameters
 import com.example.data.local.MamoDatabase
 import com.example.data.local.entity.TaskStatus
 import com.example.data.repository.MamoRepository
+import com.example.system.AlarmScheduler
 import com.example.system.NotificationHelper
 import java.util.concurrent.TimeUnit
 
@@ -55,11 +56,42 @@ class OverdueCheckWorker(
     override suspend fun doWork(): Result {
         val repo = MamoRepository(MamoDatabase.getInstance(applicationContext))
         val settings = repo.getSettingsOnce()
+        val isAr = settings.languageCode == "ar"
+        val now = System.currentTimeMillis()
         repo.markOverdueTasks()
+
+        // Safety-net sweep for due reminders that exact alarm restrictions may have deferred
+        val activeReminders = repo.getActiveRemindersOnce()
+        activeReminders.forEach { reminder ->
+            if (!reminder.isTriggered && !reminder.isDismissed && reminder.triggerAtUtc <= now) {
+                repo.saveReminder(reminder.copy(isTriggered = true))
+                val duration = if (reminder.durationSeconds >= 0) {
+                    reminder.durationSeconds
+                } else {
+                    settings.defaultAlertDurationSeconds
+                }
+                NotificationHelper.showReminderFullScreenNotification(
+                    context = applicationContext,
+                    reminderId = reminder.id,
+                    title = reminder.title,
+                    message = reminder.message.ifBlank {
+                        if (isAr) "حان وقت إنجاز مهمتك" else "Time to finish your task"
+                    },
+                    durationSeconds = duration,
+                    finishLabel = if (isAr) "إنهاء التذكير" else "Finish Reminder",
+                    oneHourLabel = if (isAr) "تذكيري بعد ساعة" else "Remind in 1h",
+                    headerLabel = if (isAr) "تذكير بمهمة" else "Task Reminder",
+                    doneLabel = if (isAr) "تم" else "Done",
+                    snooze10mLabel = if (isAr) "تأجيل ١٠ دقائق" else "Snooze 10m"
+                )
+            } else if (!reminder.isDismissed && reminder.triggerAtUtc > now) {
+                AlarmScheduler.scheduleReminder(applicationContext, reminder)
+            }
+        }
+
         if (settings.notificationsEnabled && settings.overdueAlertsEnabled) {
             val overdueCount = repo.exportSnapshotPayload().tasks.count { it.status == TaskStatus.OVERDUE.name }
             if (overdueCount > 0) {
-                val isAr = settings.languageCode == "ar"
                 val title = if (isAr) "تنبيه المهام المتأخرة" else "Overdue Tasks Alert"
                 val msg = if (isAr) {
                     "لديك $overdueCount مهام تجاوزت موعدها."

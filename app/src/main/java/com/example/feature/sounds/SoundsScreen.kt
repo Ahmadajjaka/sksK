@@ -3,8 +3,10 @@ package com.example.feature.sounds
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -13,11 +15,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.audio.LocalMediaPlayerManager
 import com.example.core.audio.ProceduralSoundEngine
 import com.example.core.i18n.LocalStrings
 import com.example.data.local.entity.MusicSettingsEntity
+import com.example.data.local.entity.SettingsEntity
 import com.example.ui.MamoUiState
 import com.example.ui.components.GlassCard
 import com.example.ui.theme.LocalMamoColors
@@ -29,6 +33,7 @@ fun SoundsScreen(
     state: MamoUiState.Ready,
     mediaPlayer: LocalMediaPlayerManager,
     onUpdateMusic: ((MusicSettingsEntity) -> MusicSettingsEntity) -> Unit,
+    onUpdateSettings: ((SettingsEntity) -> SettingsEntity) -> Unit,
     onBanner: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -100,6 +105,29 @@ fun SoundsScreen(
                     onValueChange = { v -> onUpdateMusic { it.copy(masterVolume = v) } },
                     valueRange = 0f..1f
                 )
+            }
+        }
+
+        item {
+            GlassCard(cornerRadius = 20.dp) {
+                Text(strings.alertDurationLabel, style = MaterialTheme.typography.titleMedium, color = mamo.goldBright)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(15, 30, 60, 120, 0).forEach { secs ->
+                        val label = if (secs == 0) strings.untilDismissed else "$secs${strings.secondsUnit}"
+                        FilterChip(
+                            selected = state.settings.defaultAlertDurationSeconds == secs,
+                            onClick = { onUpdateSettings { it.copy(defaultAlertDurationSeconds = secs) } },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("default_duration_${secs}")
+                        )
+                    }
+                }
             }
         }
 

@@ -4,16 +4,24 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -28,8 +36,11 @@ import com.example.data.repository.MamoRepository
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.LuxuryBackdrop
+import com.example.ui.components.MyDayTopHeader
+import com.example.ui.theme.DeepEmeraldSplashColors
 import com.example.ui.theme.LocalMamoColors
 import com.example.ui.theme.MamoLifeTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class AlarmRingActivity : ComponentActivity() {
@@ -40,117 +51,305 @@ class AlarmRingActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val alertType = intent.getStringExtra(AlarmTriggerReceiver.EXTRA_ALERT_TYPE)
+            ?: AlarmTriggerReceiver.ALERT_TYPE_ALARM
         val alarmId = intent.getLongExtra(AlarmTriggerReceiver.EXTRA_ALARM_ID, -1L)
+        val reminderId = intent.getLongExtra(AlarmTriggerReceiver.EXTRA_REMINDER_ID, -1L)
         val initialLabel = intent.getStringExtra(AlarmTriggerReceiver.EXTRA_ALARM_LABEL).orEmpty()
+        val initialMessage = intent.getStringExtra(AlarmTriggerReceiver.EXTRA_ALERT_MESSAGE).orEmpty()
+        val extraDuration = intent.getIntExtra(AlarmTriggerReceiver.EXTRA_DURATION_SECONDS, 60)
+
         val repo = MamoRepository(MamoDatabase.getInstance(applicationContext))
         playerManager = LocalMediaPlayerManager(applicationContext)
 
         setContent {
             var isArabic by remember { mutableStateOf(true) }
-            var label by remember { mutableStateOf(initialLabel.ifBlank { "MAMO LIFE" }) }
+            var label by remember { mutableStateOf(initialLabel.ifBlank { "MY Day" }) }
+            var message by remember { mutableStateOf(initialMessage) }
             var snoozeMinutes by remember { mutableIntStateOf(10) }
+            var durationSeconds by remember { mutableIntStateOf(extraDuration) }
+            var remainingSeconds by remember { mutableIntStateOf(extraDuration) }
+            var audioStopped by remember { mutableStateOf(false) }
 
-            LaunchedEffect(alarmId) {
+            val isReminder = alertType == AlarmTriggerReceiver.ALERT_TYPE_REMINDER
+
+            LaunchedEffect(alarmId, reminderId, alertType) {
                 val settings = repo.getSettingsOnce()
+                val music = repo.getMusicSettingsOnce()
                 isArabic = settings.languageCode == "ar"
-                val alarm = repo.getAlarmById(alarmId)
-                if (alarm != null) {
-                    label = alarm.label
-                    snoozeMinutes = alarm.snoozeMinutes
-                    if (!alarm.customAudioUri.isNullOrBlank()) {
-                        val played = playerManager?.playUri(alarm.customAudioUri, alarm.volume, looping = true) == true
-                        if (!played) ProceduralSoundEngine.playBuiltInTone(alarm.toneKey, alarm.volume)
+
+                if (isReminder) {
+                    val reminder = repo.getReminderById(reminderId)
+                    if (reminder != null) {
+                        label = reminder.title
+                        message = reminder.message
+                        durationSeconds = reminder.durationSeconds
+                        remainingSeconds = reminder.durationSeconds
                     } else {
-                        ProceduralSoundEngine.playBuiltInTone(alarm.toneKey, alarm.volume)
+                        durationSeconds = settings.defaultAlertDurationSeconds
+                        remainingSeconds = settings.defaultAlertDurationSeconds
+                    }
+                    val uri = reminder?.soundUri ?: music.reminderAudioUri
+                    if (!uri.isNullOrBlank()) {
+                        val ok = playerManager?.playUri(uri, music.masterVolume, looping = true) == true
+                        if (!ok) ProceduralSoundEngine.playBuiltInTone("GENTLE_BELL", music.masterVolume)
+                    } else {
+                        ProceduralSoundEngine.playBuiltInTone("GENTLE_BELL", music.masterVolume)
+                    }
+                } else {
+                    val alarm = repo.getAlarmById(alarmId)
+                    if (alarm != null) {
+                        label = alarm.label
+                        snoozeMinutes = alarm.snoozeMinutes
+                        durationSeconds = alarm.durationSeconds
+                        remainingSeconds = alarm.durationSeconds
+                        val uri = alarm.customAudioUri ?: music.alarmAudioUri
+                        if (!uri.isNullOrBlank()) {
+                            val ok = playerManager?.playUri(uri, alarm.volume, looping = true) == true
+                            if (!ok) ProceduralSoundEngine.playBuiltInTone(alarm.toneKey, alarm.volume)
+                        } else {
+                            ProceduralSoundEngine.playBuiltInTone(alarm.toneKey, alarm.volume)
+                        }
                     }
                 }
             }
 
+            // Timed playback enforcement: stop custom looping music automatically after user-configured duration
+            LaunchedEffect(durationSeconds) {
+                if (durationSeconds > 0) {
+                    remainingSeconds = durationSeconds
+                    while (remainingSeconds > 0) {
+                        delay(1000L)
+                        remainingSeconds--
+                    }
+                    playerManager?.stop()
+                    audioStopped = true
+                }
+            }
+
             val strings = if (isArabic) ArabicStrings else EnglishStrings
+            val pulse by rememberInfiniteTransition(label = "ringPulse").animateFloat(
+                initialValue = 0.94f,
+                targetValue = 1.08f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "pulseScale"
+            )
 
             MamoLifeTheme(darkTheme = true) {
-                LuxuryBackdrop {
-                    val mamo = LocalMamoColors.current
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .safeDrawingPadding()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = mamo.goldAccent.copy(alpha = 0.18f),
-                            modifier = Modifier.size(92.dp)
+                CompositionLocalProvider(LocalMamoColors provides DeepEmeraldSplashColors) {
+                    LuxuryBackdrop(galaxyEnabled = true, forceDeepEmeraldSplash = true) {
+                        val mamo = LocalMamoColors.current
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .safeDrawingPadding()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Alarm,
-                                    contentDescription = label,
-                                    tint = mamo.goldBright,
-                                    modifier = Modifier.size(46.dp)
+                            MyDayTopHeader()
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Surface(
+                                shape = CircleShape,
+                                color = mamo.goldBright.copy(alpha = 0.18f),
+                                border = BorderStroke(2.dp, mamo.goldBright),
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .graphicsLayer {
+                                        scaleX = pulse
+                                        scaleY = pulse
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isReminder) Icons.Default.NotificationsActive else Icons.Default.Alarm,
+                                        contentDescription = label,
+                                        tint = mamo.goldBright,
+                                        modifier = Modifier.size(46.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            Text(
+                                text = DateTimeUtils.formatClockDigital(System.currentTimeMillis()),
+                                style = MaterialTheme.typography.displayLarge,
+                                color = mamo.goldBright
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            if (durationSeconds > 0 && !audioStopped) {
+                                Text(
+                                    text = "${strings.alertDurationLabel}: ${remainingSeconds}${strings.secondsUnit}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = mamo.textSecondary
                                 )
                             }
-                        }
 
-                        Spacer(modifier = Modifier.height(24.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                        Text(
-                            text = DateTimeUtils.formatClockDigital(System.currentTimeMillis()),
-                            style = MaterialTheme.typography.displayLarge,
-                            color = mamo.goldBright
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = mamo.textPrimary,
-                                textAlign = TextAlign.Center,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(36.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    playerManager?.stop()
-                                    AlarmScheduler.scheduleSnooze(applicationContext, alarmId, label, snoozeMinutes)
-                                    NotificationHelper.cancelAlarmNotification(applicationContext, alarmId)
-                                    finish()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(54.dp)
-                            ) {
-                                Icon(Icons.Default.Snooze, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("${strings.snoozeAction} ($snoozeMinutes${strings.minutesShort})")
+                            GlassCard(modifier = Modifier.fillMaxWidth(), elevated = true) {
+                                Text(
+                                    text = if (isReminder) strings.notifReminderHeader else strings.moduleAlarms,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = mamo.goldBright,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = mamo.textPrimary,
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (message.isNotBlank() && message != label) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = mamo.textSecondary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
 
-                            GoldPrimaryButton(
-                                text = strings.dismissAction,
-                                icon = Icons.Default.Close,
-                                onClick = {
-                                    playerManager?.stop()
-                                    lifecycleScope.launch {
-                                        NotificationHelper.cancelAlarmNotification(applicationContext, alarmId)
+                            Spacer(modifier = Modifier.height(28.dp))
+
+                            if (isReminder) {
+                                GoldPrimaryButton(
+                                    text = strings.finishReminder,
+                                    icon = Icons.Default.CheckCircle,
+                                    onClick = {
+                                        playerManager?.stop()
+                                        lifecycleScope.launch {
+                                            repo.getReminderById(reminderId)?.let {
+                                                repo.saveReminder(it.copy(isDismissed = true))
+                                            }
+                                            NotificationHelper.cancelReminderNotification(applicationContext, reminderId)
+                                            finish()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .testTag("finish_reminder_button")
+                                )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager?.stop()
+                                            lifecycleScope.launch {
+                                                val nextTrigger = System.currentTimeMillis() + 600_000L
+                                                val existing = repo.getReminderById(reminderId)
+                                                if (existing != null) {
+                                                    val updated = existing.copy(
+                                                        triggerAtUtc = nextTrigger,
+                                                        isTriggered = false,
+                                                        isDismissed = false
+                                                    )
+                                                    repo.saveReminder(updated)
+                                                    AlarmScheduler.scheduleReminder(applicationContext, updated)
+                                                }
+                                                NotificationHelper.cancelReminderNotification(applicationContext, reminderId)
+                                                finish()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        border = BorderStroke(1.5.dp, mamo.goldBright),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .testTag("snooze_10m_reminder_button")
+                                    ) {
+                                        Icon(Icons.Default.Snooze, contentDescription = null, tint = mamo.goldBright)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.notifSnooze10mAction, color = mamo.goldBright, fontWeight = FontWeight.Bold)
                                     }
-                                    finish()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(54.dp)
-                            )
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager?.stop()
+                                            lifecycleScope.launch {
+                                                val nextTrigger = System.currentTimeMillis() + 3_600_000L
+                                                val existing = repo.getReminderById(reminderId)
+                                                if (existing != null) {
+                                                    val updated = existing.copy(
+                                                        triggerAtUtc = nextTrigger,
+                                                        isTriggered = false,
+                                                        isDismissed = false
+                                                    )
+                                                    repo.saveReminder(updated)
+                                                    AlarmScheduler.scheduleReminder(applicationContext, updated)
+                                                }
+                                                NotificationHelper.cancelReminderNotification(applicationContext, reminderId)
+                                                finish()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        border = BorderStroke(1.5.dp, mamo.goldBright),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .testTag("remind_one_hour_button")
+                                    ) {
+                                        Icon(Icons.Default.Schedule, contentDescription = null, tint = mamo.goldBright)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.remindInOneHour, color = mamo.goldBright, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager?.stop()
+                                            AlarmScheduler.scheduleSnooze(applicationContext, alarmId, label, snoozeMinutes)
+                                            NotificationHelper.cancelAlarmNotification(applicationContext, alarmId)
+                                            finish()
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        border = BorderStroke(1.5.dp, mamo.goldBright),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp)
+                                    ) {
+                                        Icon(Icons.Default.Snooze, contentDescription = null, tint = mamo.goldBright)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("${strings.snoozeAction} ($snoozeMinutes${strings.minutesShort})", color = mamo.goldBright)
+                                    }
+
+                                    GoldPrimaryButton(
+                                        text = strings.dismissAction,
+                                        icon = Icons.Default.Close,
+                                        onClick = {
+                                            playerManager?.stop()
+                                            NotificationHelper.cancelAlarmNotification(applicationContext, alarmId)
+                                            finish()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

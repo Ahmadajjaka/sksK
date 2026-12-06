@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
         DailyStatisticsEntity::class,
         AppSecurityEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MamoDatabase : RoomDatabase() {
@@ -50,16 +50,22 @@ abstract class MamoDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "mamo_life.db"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
 
-        /**
-         * Explicit non-destructive migration preserving user data across schema updates.
-         */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_tasks_priority ON tasks(priority)"
                 )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN durationSeconds INTEGER NOT NULL DEFAULT 60")
+                db.execSQL("ALTER TABLE alarms ADD COLUMN durationSeconds INTEGER NOT NULL DEFAULT 60")
+                db.execSQL("ALTER TABLE settings ADD COLUMN defaultAlertDurationSeconds INTEGER NOT NULL DEFAULT 60")
+                db.execSQL("ALTER TABLE settings ADD COLUMN galaxyMotionEnabled INTEGER NOT NULL DEFAULT 1")
             }
         }
 
@@ -73,7 +79,7 @@ abstract class MamoDatabase : RoomDatabase() {
                     MamoDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)

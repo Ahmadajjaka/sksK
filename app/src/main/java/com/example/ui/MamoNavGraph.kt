@@ -4,18 +4,30 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -24,7 +36,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.i18n.LocalStrings
-import com.example.core.time.DateTimeUtils
 import com.example.data.local.entity.ReminderEntity
 import com.example.data.local.entity.ReminderSourceType
 import com.example.feature.alarms.AlarmsScreen
@@ -46,15 +57,24 @@ import com.example.feature.sounds.SoundsScreen
 import com.example.feature.splash.CinematicSplashScreen
 import com.example.feature.tasks.TasksScreen
 import com.example.feature.voice.VoiceAssistantScreen
+import com.example.ui.components.AlertDurationChipRow
+import com.example.ui.components.BotanicalLeafDivider
+import com.example.ui.components.DatePillButton
+import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.LuxuryBackdrop
+import com.example.ui.components.MamoDatePickerDialog
+import com.example.ui.components.MamoTimePickerDialog
+import com.example.ui.components.TimePillButton
 import com.example.ui.theme.LocalMamoColors
 import kotlinx.serialization.Serializable
+import java.util.Calendar
 
 sealed interface MamoRoute {
     @Serializable data object Dashboard : MamoRoute
     @Serializable data object Tasks : MamoRoute
     @Serializable data object Calendar : MamoRoute
+    @Serializable data object Settings : MamoRoute
     @Serializable data object Hub : MamoRoute
     @Serializable data object Notes : MamoRoute
     @Serializable data object Alarms : MamoRoute
@@ -65,7 +85,6 @@ sealed interface MamoRoute {
     @Serializable data object Reports : MamoRoute
     @Serializable data object Backup : MamoRoute
     @Serializable data object Security : MamoRoute
-    @Serializable data object Settings : MamoRoute
 }
 
 private enum class GateStage { SPLASH, ONBOARDING, LOCK, MAIN }
@@ -78,8 +97,6 @@ fun MamoRootApp(
     isUnlocked: Boolean,
     statusBanner: String?
 ) {
-    val strings = LocalStrings.current
-
     val gateStage = when {
         !splashFinished || uiState !is MamoUiState.Ready -> GateStage.SPLASH
         !uiState.settings.onboardingCompleted -> GateStage.ONBOARDING
@@ -88,9 +105,7 @@ fun MamoRootApp(
     }
 
     LaunchedEffect(gateStage) {
-        if (gateStage == GateStage.ONBOARDING && uiState is MamoUiState.Ready && !uiState.security.pinEnabled) {
-            // Stay on onboarding until completed
-        } else if (gateStage == GateStage.MAIN && !isUnlocked) {
+        if (gateStage == GateStage.MAIN && !isUnlocked) {
             viewModel.unlockNoPin()
         }
     }
@@ -154,6 +169,7 @@ private fun MainShellScaffold(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val voiceState by viewModel.voiceAssistant.state.collectAsState()
+    val showDesignerWelcome by viewModel.showDesignerWelcome.collectAsStateWithLifecycle()
 
     var taskEditorSignal by remember { mutableIntStateOf(0) }
     var eventEditorSignal by remember { mutableIntStateOf(0) }
@@ -168,18 +184,19 @@ private fun MainShellScaffold(
         }
     }
 
+    // 4 Bottom Tabs matching Mockups 1, 2, 5, 6, 8: Home, Tasks, Calendar, Settings
     val topLevelTabs = listOf(
-        TopTab(MamoRoute.Dashboard, strings.navToday, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "tab_today"),
-        TopTab(MamoRoute.Tasks, strings.navTasks, Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle, "tab_tasks"),
+        TopTab(MamoRoute.Dashboard, strings.navToday, Icons.Filled.Home, Icons.Outlined.Home, "tab_today"),
+        TopTab(MamoRoute.Tasks, strings.navTasks, Icons.Filled.CheckBox, Icons.Outlined.CheckBox, "tab_tasks"),
         TopTab(MamoRoute.Calendar, strings.navCalendar, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "tab_calendar"),
-        TopTab(MamoRoute.Hub, strings.navHub, Icons.Filled.GridView, Icons.Outlined.GridView, "tab_hub")
+        TopTab(MamoRoute.Settings, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings, "tab_settings")
     )
 
     val isTopLevel = topLevelTabs.any { tab ->
         currentDest?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
     }
 
-    LuxuryBackdrop {
+    LuxuryBackdrop(galaxyEnabled = state.settings.galaxyMotionEnabled) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 680.dp
 
@@ -206,31 +223,50 @@ private fun MainShellScaffold(
                 },
                 bottomBar = {
                     if (!useRail && isTopLevel) {
-                        NavigationBar(
-                            containerColor = mamo.glassSurfaceElevated,
-                            contentColor = mamo.goldBright,
-                            tonalElevation = 8.dp
+                        Surface(
+                            color = mamo.glassSurfaceElevated,
+                            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                            border = BorderStroke(1.dp, mamo.glassBorder),
+                            tonalElevation = 6.dp
                         ) {
-                            topLevelTabs.forEach { tab ->
-                                val selected = currentDest?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = { Text(tab.label) },
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
+                            NavigationBar(
+                                containerColor = Color.Transparent,
+                                contentColor = mamo.goldBright,
+                                tonalElevation = 0.dp
+                            ) {
+                                topLevelTabs.forEach { tab ->
+                                    val selected = currentDest?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = {
+                                            navController.navigate(tab.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = mamo.goldBright,
+                                            selectedTextColor = mamo.goldBright,
+                                            unselectedIconColor = mamo.textSecondary,
+                                            unselectedTextColor = mamo.textSecondary,
+                                            indicatorColor = mamo.softMintBg
+                                        ),
+                                        modifier = Modifier.testTag(tab.testTag)
+                                    )
+                                }
                             }
                         }
                     }
@@ -296,8 +332,36 @@ private fun MainShellScaffold(
                                     },
                                     onToggleTask = { viewModel.toggleTask(it) },
                                     onToggleHabitToday = { viewModel.toggleHabitToday(it) },
-                                    onOpenTasks = { navController.navigate(MamoRoute.Tasks) },
-                                    onOpenCalendar = { navController.navigate(MamoRoute.Calendar) },
+                                    onToggleGalaxyTheme = {
+                                        viewModel.updateSettings { current ->
+                                            val nextMode = if (current.themeMode == "DARK") "LIGHT" else "DARK"
+                                            current.copy(
+                                                themeMode = nextMode,
+                                                galaxyMotionEnabled = true
+                                            )
+                                        }
+                                    },
+                                    onOpenProfileSettings = {
+                                        navController.navigate(MamoRoute.Settings) {
+                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    onOpenTasks = {
+                                        navController.navigate(MamoRoute.Tasks) {
+                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
+                                    onOpenCalendar = {
+                                        navController.navigate(MamoRoute.Calendar) {
+                                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    },
                                     onOpenNotes = { navController.navigate(MamoRoute.Notes) },
                                     onOpenHabits = { navController.navigate(MamoRoute.Habits) },
                                     onQuickAdd = { target ->
@@ -330,7 +394,9 @@ private fun MainShellScaffold(
                                 TasksScreen(
                                     state = state,
                                     openEditorSignal = taskEditorSignal,
-                                    onSaveTask = { task, withReminder -> viewModel.saveTask(task, withReminder) },
+                                    onSaveTask = { task, withReminder, durationSec ->
+                                        viewModel.saveTask(task, withReminder, durationSec)
+                                    },
                                     onToggleTask = { viewModel.toggleTask(it) },
                                     onDeleteTask = { viewModel.deleteTask(it) }
                                 )
@@ -341,7 +407,22 @@ private fun MainShellScaffold(
                                     state = state,
                                     openEditorSignal = eventEditorSignal,
                                     onSaveEvent = { viewModel.saveEvent(it) },
-                                    onDeleteEvent = { viewModel.deleteEvent(it) }
+                                    onDeleteEvent = { viewModel.deleteEvent(it) },
+                                    onOpenProfileSettings = { navController.navigate(MamoRoute.Settings) }
+                                )
+                            }
+
+                            composable<MamoRoute.Settings> {
+                                SettingsScreen(
+                                    state = state,
+                                    onUpdateSettings = { viewModel.updateSettings(it) },
+                                    onOpenSounds = { navController.navigate(MamoRoute.Sounds) },
+                                    onOpenAlarms = { navController.navigate(MamoRoute.Alarms) },
+                                    onOpenBackup = { navController.navigate(MamoRoute.Backup) },
+                                    onOpenSecurity = { navController.navigate(MamoRoute.Security) },
+                                    onOpenHub = { navController.navigate(MamoRoute.Hub) },
+                                    onOpenVoice = { navController.navigate(MamoRoute.Voice) },
+                                    onBanner = { viewModel.postBanner(it) }
                                 )
                             }
 
@@ -413,6 +494,7 @@ private fun MainShellScaffold(
                                     state = state,
                                     mediaPlayer = viewModel.mediaPlayer,
                                     onUpdateMusic = { viewModel.updateMusicSettings(it) },
+                                    onUpdateSettings = { viewModel.updateSettings(it) },
                                     onBanner = { viewModel.postBanner(it) }
                                 )
                             }
@@ -446,17 +528,6 @@ private fun MainShellScaffold(
                                     onBanner = { viewModel.postBanner(it) }
                                 )
                             }
-
-                            composable<MamoRoute.Settings> {
-                                SettingsScreen(
-                                    state = state,
-                                    onUpdateSettings = { viewModel.updateSettings(it) },
-                                    onOpenSounds = { navController.navigate(MamoRoute.Sounds) },
-                                    onOpenAlarms = { navController.navigate(MamoRoute.Alarms) },
-                                    onOpenBackup = { navController.navigate(MamoRoute.Backup) },
-                                    onOpenSecurity = { navController.navigate(MamoRoute.Security) }
-                                )
-                            }
                         }
                     }
                 }
@@ -464,17 +535,25 @@ private fun MainShellScaffold(
         }
     }
 
+    if (showDesignerWelcome) {
+        DesignerWelcomeDialog(
+            userName = state.settings.userName,
+            onDismiss = { viewModel.dismissDesignerWelcome() }
+        )
+    }
+
     if (showReminderDialog) {
         QuickReminderDialog(
+            defaultDurationSeconds = state.settings.defaultAlertDurationSeconds,
             onDismiss = { showReminderDialog = false },
-            onSave = { title, minsFromNow ->
-                val trigger = DateTimeUtils.currentEpochMillis() + minsFromNow * 60_000L
+            onSave = { title, triggerAtUtc, durationSec ->
                 viewModel.saveReminder(
                     ReminderEntity(
                         title = title,
                         message = title,
-                        triggerAtUtc = trigger,
-                        sourceType = ReminderSourceType.CUSTOM.name
+                        triggerAtUtc = triggerAtUtc,
+                        sourceType = ReminderSourceType.CUSTOM.name,
+                        durationSeconds = durationSec
                     )
                 )
                 showReminderDialog = false
@@ -484,47 +563,207 @@ private fun MainShellScaffold(
 }
 
 @Composable
+private fun DesignerWelcomeDialog(
+    userName: String,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val mamo = LocalMamoColors.current
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("designer_welcome_dialog"),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Floating 3-leaf emerald sprig above the welcome card (Mockup 7)
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .shadow(8.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(mamo.glassSurfaceElevated)
+                    .border(1.dp, mamo.glassBorder, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Spa,
+                    contentDescription = null,
+                    tint = mamo.goldBright,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            GlassCard(
+                cornerRadius = 28.dp,
+                elevated = true,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 28.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (userName.isNotBlank()) {
+                            "${strings.designerWelcomeTitle}، $userName"
+                        } else {
+                            strings.designerWelcomeTitle
+                        },
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = mamo.goldBright,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    BotanicalLeafDivider()
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = strings.designerWelcomeBody,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = mamo.textPrimary,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Text(
+                        text = strings.designerSignature,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = mamo.goldBright,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    GoldPrimaryButton(
+                        text = strings.startYourDayBtn,
+                        icon = Icons.Default.Spa,
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dismiss_designer_welcome_btn")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickReminderDialog(
+    defaultDurationSeconds: Int,
     onDismiss: () -> Unit,
-    onSave: (String, Int) -> Unit
+    onSave: (String, Long, Int) -> Unit
 ) {
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
     var title by remember { mutableStateOf("") }
-    var delayMins by remember { mutableIntStateOf(30) }
+
+    val initCal = remember {
+        Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
+    }
+    var year by remember { mutableIntStateOf(initCal.get(Calendar.YEAR)) }
+    var month by remember { mutableIntStateOf(initCal.get(Calendar.MONTH)) }
+    var dayOfMonth by remember { mutableIntStateOf(initCal.get(Calendar.DAY_OF_MONTH)) }
+    var hour by remember { mutableIntStateOf(initCal.get(Calendar.HOUR_OF_DAY)) }
+    var minute by remember { mutableIntStateOf(initCal.get(Calendar.MINUTE)) }
+    var durationSeconds by remember { mutableIntStateOf(defaultDurationSeconds) }
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(strings.addReminder, color = mamo.goldBright) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text(strings.alarmLabel) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quick_reminder_title_input")
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60, 120).forEach { mins ->
-                        FilterChip(
-                            selected = delayMins == mins,
-                            onClick = { delayMins = mins },
-                            label = { Text("+${mins}${strings.minutesShort}") }
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DatePillButton(
+                        year = year,
+                        month = month,
+                        dayOfMonth = dayOfMonth,
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("reminder_date_picker_btn")
+                    )
+                    TimePillButton(
+                        hour = hour,
+                        minute = minute,
+                        onClick = { showTimePicker = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("reminder_time_picker_btn")
+                    )
                 }
+                AlertDurationChipRow(
+                    selectedSeconds = durationSeconds,
+                    onSelect = { durationSeconds = it }
+                )
             }
         },
         confirmButton = {
             GoldPrimaryButton(
                 text = strings.save,
                 enabled = title.isNotBlank(),
-                onClick = { onSave(title.trim(), delayMins) }
+                onClick = {
+                    val cal = Calendar.getInstance().apply {
+                        set(year, month, dayOfMonth, hour, minute, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    onSave(title.trim(), cal.timeInMillis, durationSeconds)
+                },
+                modifier = Modifier.testTag("save_quick_reminder_btn")
             )
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
+
+    if (showDatePicker) {
+        MamoDatePickerDialog(
+            initialYear = year,
+            initialMonth = month,
+            initialDayOfMonth = dayOfMonth,
+            onDismiss = { showDatePicker = false },
+            onDateSelected = { y, m, d ->
+                year = y
+                month = m
+                dayOfMonth = d
+                showDatePicker = false
+            }
+        )
+    }
+    if (showTimePicker) {
+        MamoTimePickerDialog(
+            initialHour = hour,
+            initialMinute = minute,
+            onDismiss = { showTimePicker = false },
+            onTimeSelected = { h, min ->
+                hour = h
+                minute = min
+                showTimePicker = false
+            }
+        )
+    }
 }
 
 private data class TopTab(
@@ -540,6 +779,7 @@ private fun secondaryTitleForDest(
     strings: com.example.core.i18n.AppStrings
 ): String {
     return when {
+        dest?.hasRoute<MamoRoute.Hub>() == true -> strings.navHub
         dest?.hasRoute<MamoRoute.Notes>() == true -> strings.moduleNotes
         dest?.hasRoute<MamoRoute.Alarms>() == true -> strings.moduleAlarms
         dest?.hasRoute<MamoRoute.Habits>() == true -> strings.moduleHabits
@@ -550,6 +790,6 @@ private fun secondaryTitleForDest(
         dest?.hasRoute<MamoRoute.Backup>() == true -> strings.moduleBackup
         dest?.hasRoute<MamoRoute.Security>() == true -> strings.moduleSecurity
         dest?.hasRoute<MamoRoute.Settings>() == true -> strings.moduleSettings
-        else -> strings.appName
+        else -> strings.brandHeader
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.ProceduralSoundEngine
 import com.example.core.i18n.LocalStrings
+import com.example.ui.components.BotanicalLeafDivider
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,7 +33,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private data class GoldParticle(
+private data class MintParticle(
     val xFrac: Float,
     val yFrac: Float,
     val radiusDp: Float,
@@ -61,11 +63,11 @@ fun CinematicSplashScreen(
 
     val masterProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val particles = remember {
-        List(34) { idx ->
-            GoldParticle(
+        List(38) { idx ->
+            MintParticle(
                 xFrac = ((idx * 73 + 17) % 100) / 100f,
                 yFrac = ((idx * 41 + 29) % 100) / 100f,
-                radiusDp = 1.2f + (idx % 4) * 0.65f,
+                radiusDp = 1.1f + (idx % 4) * 0.65f,
                 phase = (idx * 0.7f),
                 driftSpeed = 0.6f + (idx % 5) * 0.25f
             )
@@ -94,27 +96,22 @@ fun CinematicSplashScreen(
     }
 
     val p = masterProgress.value
-    // Phase curves matching 0..5.5s timeline:
-    // 0.00 - 0.27 (0..1.5s): Light beam + gathering points + geometric wireframe
-    // 0.27 - 0.73 (1.5..4.0s): Progressive 3D faceted M emblem + MAMO letters formation
-    // 0.73 - 0.91 (4.0..5.0s): Specular sweep + LIFE + tagline reveal
-    // 0.91 - 1.00 (5.0..5.5s): Settled glow + fade transition
     val beamAlpha = ((p / 0.18f).coerceIn(0f, 1f)) * (1f - ((p - 0.75f) / 0.25f).coerceIn(0f, 0.7f))
     val wireframeProgress = ((p - 0.05f) / 0.28f).coerceIn(0f, 1f)
     val wireframeFadeOut = 1f - ((p - 0.72f) / 0.22f).coerceIn(0f, 1f)
-    val emblemFormation = FastOutSlowInEasing.transform(((p - 0.24f) / 0.44f).coerceIn(0f, 1f))
-    val mamoReveal = FastOutSlowInEasing.transform(((p - 0.34f) / 0.38f).coerceIn(0f, 1f))
-    val shimmerSweep = ((p - 0.70f) / 0.20f).coerceIn(0f, 1f)
-    val lifeAlpha = FastOutSlowInEasing.transform(((p - 0.73f) / 0.14f).coerceIn(0f, 1f))
-    val taglineAlpha = FastOutSlowInEasing.transform(((p - 0.80f) / 0.13f).coerceIn(0f, 1f))
-    val finalGlow = FastOutSlowInEasing.transform(((p - 0.78f) / 0.20f).coerceIn(0f, 1f))
+    val emblemFormation = FastOutSlowInEasing.transform(((p - 0.22f) / 0.44f).coerceIn(0f, 1f))
+    val wordReveal = FastOutSlowInEasing.transform(((p - 0.36f) / 0.35f).coerceIn(0f, 1f))
+    val shimmerSweep = ((p - 0.68f) / 0.22f).coerceIn(0f, 1f)
+    val dividerAlpha = FastOutSlowInEasing.transform(((p - 0.70f) / 0.14f).coerceIn(0f, 1f))
+    val taglineAlpha = FastOutSlowInEasing.transform(((p - 0.78f) / 0.14f).coerceIn(0f, 1f))
+    val finalGlow = FastOutSlowInEasing.transform(((p - 0.76f) / 0.22f).coerceIn(0f, 1f))
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0B111D), DarkNavy, Color(0xFF0A101B))
+                    colors = listOf(Color(0xFF0A3D32), EmeraldDeep, EmeraldSplashBottom)
                 )
             ),
         contentAlignment = Alignment.Center
@@ -123,36 +120,40 @@ fun CinematicSplashScreen(
             val w = size.width
             val h = size.height
             val cx = w / 2f
-            val cy = h * 0.41f
+            val cy = h * 0.37f
 
-            // Subtle corner ambient arcs inspired by luxury framing
+            // Glowing mint-emerald corner arcs (Mockup 10)
             drawArc(
-                brush = Brush.linearGradient(listOf(ChampagneGold.copy(alpha = 0.32f * beamAlpha), Color.Transparent)),
-                startAngle = 15f,
-                sweepAngle = 75f,
+                brush = Brush.linearGradient(listOf(Color(0xFFC8FFF0).copy(alpha = 0.55f), Color.Transparent)),
+                startAngle = 10f,
+                sweepAngle = 82f,
                 useCenter = false,
-                topLeft = Offset(-w * 0.32f, -h * 0.14f),
-                size = androidx.compose.ui.geometry.Size(w * 0.75f, w * 0.75f),
-                style = Stroke(width = 2.dp.toPx())
+                topLeft = Offset(-w * 0.34f, -h * 0.14f),
+                size = Size(w * 0.78f, w * 0.78f),
+                style = Stroke(width = 2.6.dp.toPx())
             )
             drawArc(
-                brush = Brush.linearGradient(listOf(Color.Transparent, ChampagneGold.copy(alpha = 0.28f * beamAlpha))),
-                startAngle = 195f,
-                sweepAngle = 80f,
+                brush = Brush.linearGradient(listOf(Color.Transparent, Color(0xFFC8FFF0).copy(alpha = 0.48f))),
+                startAngle = 192f,
+                sweepAngle = 84f,
                 useCenter = false,
                 topLeft = Offset(w * 0.56f, h * 0.72f),
-                size = androidx.compose.ui.geometry.Size(w * 0.75f, w * 0.75f),
-                style = Stroke(width = 2.dp.toPx())
+                size = Size(w * 0.78f, w * 0.78f),
+                style = Stroke(width = 2.6.dp.toPx())
             )
 
-            // Center vertical cinematic light beam (0 - 1.5s)
+            // Corner crystal diamond prisms
+            drawSplashPrism(Offset(w * 0.86f, h * 0.11f), 28.dp.toPx(), 0.45f)
+            drawSplashPrism(Offset(w * 0.10f, h * 0.90f), 36.dp.toPx(), 0.34f)
+
+            // Vertical crystal light beam
             if (beamAlpha > 0.01f) {
                 drawLine(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            BrightChampagne.copy(alpha = 0.55f * beamAlpha),
-                            ChampagneGold.copy(alpha = 0.85f * beamAlpha),
+                            Color(0xFFB4FFE7).copy(alpha = 0.65f * beamAlpha),
+                            EmeraldMintBright.copy(alpha = 0.85f * beamAlpha),
                             Color.Transparent
                         )
                     ),
@@ -162,40 +163,41 @@ fun CinematicSplashScreen(
                 )
             }
 
-            // Soft radial Champagne Gold halo behind settled emblem
+            // Soft radial Emerald-Mint halo behind settled crystal M
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ChampagneGold.copy(alpha = 0.22f * (0.35f + finalGlow * 0.65f)),
-                        ChampagneGold.copy(alpha = 0.06f * finalGlow),
+                        EmeraldMintBright.copy(alpha = 0.24f * (0.35f + finalGlow * 0.65f)),
+                        EmeraldVibrant.copy(alpha = 0.08f * finalGlow),
                         Color.Transparent
                     ),
                     center = Offset(cx, cy),
-                    radius = w * 0.48f
+                    radius = w * 0.50f
                 ),
-                radius = w * 0.48f,
+                radius = w * 0.50f,
                 center = Offset(cx, cy)
             )
 
-            // Fine gold dust particles slowly drifting
-            particles.forEach { pt ->
+            // Floating emerald stardust particles
+            particles.forEachIndexed { idx, pt ->
                 val driftY = (pt.yFrac - p * 0.06f * pt.driftSpeed + 1f) % 1f
-                val driftX = pt.xFrac + sin(p * 2f * PI + pt.phase).toFloat() * 0.012f
-                val alpha = (0.25f + 0.5f * sin(p * PI * 2f + pt.phase).toFloat().coerceIn(0f, 1f)) *
-                    (0.3f + 0.7f * beamAlpha)
+                val driftX = pt.xFrac + sin(p * 2f * PI + pt.phase).toFloat() * 0.014f
+                val alpha = (0.25f + 0.55f * sin(p * PI * 3f + pt.phase).toFloat().coerceIn(0f, 1f)) *
+                    (0.4f + 0.6f * beamAlpha)
+                val starColor = if (idx % 3 == 0) Color(0xFFD9FFF3) else EmeraldMintBright
                 drawCircle(
-                    color = BrightChampagne.copy(alpha = alpha),
+                    color = starColor.copy(alpha = alpha),
                     radius = pt.radiusDp.dp.toPx(),
                     center = Offset(driftX * w, driftY * h)
                 )
             }
 
-            // Geometric construction lines & intersecting gold vectors
+            // Geometric construction grid fade
             if (wireframeProgress > 0f && wireframeFadeOut > 0.01f) {
                 val r = 74.dp.toPx()
-                val lineAlpha = wireframeProgress * wireframeFadeOut * 0.34f
+                val lineAlpha = wireframeProgress * wireframeFadeOut * 0.36f
                 drawCircle(
-                    color = ChampagneGold.copy(alpha = lineAlpha),
+                    color = EmeraldMintBright.copy(alpha = lineAlpha),
                     radius = r * (1.35f - 0.2f * wireframeProgress),
                     center = Offset(cx, cy),
                     style = Stroke(width = 0.9.dp.toPx())
@@ -205,7 +207,7 @@ fun CinematicSplashScreen(
                     val dx = (cos(rad) * r * 1.5f * wireframeProgress).toFloat()
                     val dy = (sin(rad) * r * 1.5f * wireframeProgress).toFloat()
                     drawLine(
-                        color = ChampagneGold.copy(alpha = lineAlpha * 0.85f),
+                        color = EmeraldMintBright.copy(alpha = lineAlpha * 0.85f),
                         start = Offset(cx - dx, cy - dy),
                         end = Offset(cx + dx, cy + dy),
                         strokeWidth = 0.8.dp.toPx()
@@ -213,128 +215,118 @@ fun CinematicSplashScreen(
                 }
             }
 
-            // 3D Faceted Champagne Gold M Crest (progressive formation)
-            drawFacetedGoldMEmblem(
+            // 3D Faceted Emerald Crystal M with Floating Emerald Leaf Crest
+            drawFacetedEmeraldMEmblem(
                 center = Offset(cx, cy),
-                sizePx = 112.dp.toPx(),
+                sizePx = 118.dp.toPx(),
                 wireframeProgress = wireframeProgress,
                 wireframeFadeOut = wireframeFadeOut,
                 solidProgress = emblemFormation,
                 shimmerProgress = shimmerSweep
             )
+
+            // Bottom subtle glowing emerald pulse line (matching Mockup 10)
+            val lineY = h * 0.84f
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Transparent, EmeraldMintBright.copy(alpha = 0.8f * finalGlow), Color.Transparent)
+                ),
+                start = Offset(w * 0.30f, lineY),
+                end = Offset(w * 0.70f, lineY),
+                strokeWidth = 1.6.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = Color(0xFFD8FFF1).copy(alpha = finalGlow),
+                radius = 4.dp.toPx(),
+                center = Offset(w * 0.50f, lineY)
+            )
         }
 
-        // Typographic stack positioned smoothly below the 3D M emblem
+        // Typographic MY Day + Leaf Divider + Arabic Tagline
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 185.dp, start = 28.dp, end = 28.dp),
+                .padding(top = 152.dp, start = 28.dp, end = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Sequential MAMO letters formation
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val letters = listOf("M", "A", "M", "O")
-                letters.forEachIndexed { index, ch ->
-                    val startAt = index * 0.18f
-                    val letterAlpha = ((mamoReveal - startAt) / 0.45f).coerceIn(0f, 1f)
-                    val letterScale = 0.88f + 0.12f * letterAlpha
-                    val shimmerBoost = if (shimmerSweep > 0f) {
-                        val targetPos = index / 3f
-                        (1f - kotlin.math.abs(shimmerSweep - targetPos) * 2.5f).coerceIn(0f, 1f)
-                    } else 0f
-
-                    Text(
-                        text = ch,
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.5f + 0.5f * shimmerBoost),
-                                    BrightChampagne,
-                                    ChampagneGold,
-                                    BronzeGold
-                                )
-                            )
-                        ),
-                        modifier = Modifier.graphicsLayer {
-                            alpha = letterAlpha
-                            scaleX = letterScale
-                            scaleY = letterScale
-                        }
+            Text(
+                text = strings.brandHeader,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 5.sp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFFF6FFF9),
+                            Color(0xFFC4FBE8),
+                            EmeraldMintBright
+                        )
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // — L I F E —
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ),
                 modifier = Modifier.graphicsLayer {
-                    alpha = lifeAlpha
-                    translationY = (1f - lifeAlpha) * 10f
+                    alpha = wordReveal
+                    scaleX = 0.90f + 0.10f * wordReveal
+                    scaleY = 0.90f + 0.10f * wordReveal
+                }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    alpha = dividerAlpha
+                    translationY = (1f - dividerAlpha) * 8f
                 }
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(28.dp)
-                        .height(1.dp)
-                        .background(ChampagneGold.copy(alpha = 0.6f))
-                )
-                Text(
-                    text = "L I F E",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = CinzelDisplayFont,
-                        letterSpacing = 6.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = ChampagneGold
-                )
-                Box(
-                    modifier = Modifier
-                        .width(28.dp)
-                        .height(1.dp)
-                        .background(ChampagneGold.copy(alpha = 0.6f))
-                )
+                BotanicalLeafDivider(lineColor = Color(0xFFB3F7DE))
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Tagline
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Text(
+                text = strings.splashSubtitle,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+                color = Color(0xFFE7FAF3),
+                textAlign = TextAlign.Center,
                 modifier = Modifier.graphicsLayer {
                     alpha = taglineAlpha
                     translationY = (1f - taglineAlpha) * 12f
                 }
-            ) {
-                Text(
-                    text = strings.tagline,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = CinzelDisplayFont,
-                        letterSpacing = 3.sp
-                    ),
-                    color = Ivory.copy(alpha = 0.90f),
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = strings.splashSubtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SoftGray,
-                    textAlign = TextAlign.Center
-                )
-            }
+            )
         }
     }
 }
 
-private fun DrawScope.drawFacetedGoldMEmblem(
+private fun DrawScope.drawSplashPrism(
+    center: Offset,
+    radius: Float,
+    alpha: Float
+) {
+    val top = Offset(center.x, center.y - radius)
+    val bottom = Offset(center.x, center.y + radius)
+    val left = Offset(center.x - radius * 0.78f, center.y)
+    val right = Offset(center.x + radius * 0.78f, center.y)
+    val leftFacet = Path().apply {
+        moveTo(top.x, top.y)
+        lineTo(center.x, center.y)
+        lineTo(bottom.x, bottom.y)
+        lineTo(left.x, left.y)
+        close()
+    }
+    val rightFacet = Path().apply {
+        moveTo(top.x, top.y)
+        lineTo(right.x, right.y)
+        lineTo(bottom.x, bottom.y)
+        lineTo(center.x, center.y)
+        close()
+    }
+    drawPath(leftFacet, color = EmeraldMintBright.copy(alpha = alpha * 0.45f))
+    drawPath(rightFacet, color = EmeraldPrimary.copy(alpha = alpha * 0.75f))
+    drawLine(Color(0xFFE4FFF5).copy(alpha = alpha * 0.85f), top, bottom, strokeWidth = 1.dp.toPx())
+}
+
+private fun DrawScope.drawFacetedEmeraldMEmblem(
     center: Offset,
     sizePx: Float,
     wireframeProgress: Float,
@@ -345,13 +337,12 @@ private fun DrawScope.drawFacetedGoldMEmblem(
     val half = sizePx / 2f
     val left = center.x - half
     val right = center.x + half
-    val top = center.y - half * 0.88f
-    val bottom = center.y + half * 0.88f
-    val colW = sizePx * 0.22f
-    val valleyY = center.y + half * 0.42f
+    val top = center.y - half * 0.86f
+    val bottom = center.y + half * 0.86f
+    val colW = sizePx * 0.21f
+    val valleyY = center.y + half * 0.44f
     val innerValleyY = center.y + half * 0.04f
 
-    // 3D Extrusion depth shadow behind emblem
     if (solidProgress > 0.05f) {
         val extrudeOffset = 5.dp.toPx() * solidProgress
         val shadowPath = Path().apply {
@@ -363,19 +354,18 @@ private fun DrawScope.drawFacetedGoldMEmblem(
             lineTo(right + extrudeOffset, top + extrudeOffset)
             lineTo(right + extrudeOffset, bottom + extrudeOffset)
             lineTo(right - colW + extrudeOffset, bottom + extrudeOffset)
-            lineTo(right - colW + extrudeOffset, top + colW * 1.45f + extrudeOffset)
+            lineTo(right - colW + extrudeOffset, top + colW * 1.4f + extrudeOffset)
             lineTo(center.x + extrudeOffset, valleyY + extrudeOffset)
-            lineTo(left + colW + extrudeOffset, top + colW * 1.45f + extrudeOffset)
+            lineTo(left + colW + extrudeOffset, top + colW * 1.4f + extrudeOffset)
             lineTo(left + colW + extrudeOffset, bottom + extrudeOffset)
             close()
         }
         drawPath(
             path = shadowPath,
-            color = Color(0xFF423114).copy(alpha = 0.72f * solidProgress)
+            color = Color(0xFF031A15).copy(alpha = 0.72f * solidProgress)
         )
     }
 
-    // Wireframe outer trace
     if (wireframeProgress > 0f && wireframeFadeOut > 0.01f) {
         val outline = Path().apply {
             moveTo(left, bottom)
@@ -386,26 +376,24 @@ private fun DrawScope.drawFacetedGoldMEmblem(
             lineTo(right, top)
             lineTo(right, bottom)
             lineTo(right - colW, bottom)
-            lineTo(right - colW, top + colW * 1.45f)
+            lineTo(right - colW, top + colW * 1.4f)
             lineTo(center.x, valleyY)
-            lineTo(left + colW, top + colW * 1.45f)
+            lineTo(left + colW, top + colW * 1.4f)
             lineTo(left + colW, bottom)
             close()
         }
         drawPath(
             path = outline,
-            color = BrightChampagne.copy(alpha = wireframeProgress * wireframeFadeOut * 0.85f),
+            color = Color(0xFFCFFAEA).copy(alpha = wireframeProgress * wireframeFadeOut * 0.85f),
             style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Miter)
         )
     }
 
-    // Beveled 3D facets forming progressively
     if (solidProgress > 0.01f) {
         val leftPillarAlpha = (solidProgress * 1.4f).coerceIn(0f, 1f)
         val diagAlpha = ((solidProgress - 0.18f) * 1.45f).coerceIn(0f, 1f)
         val rightPillarAlpha = ((solidProgress - 0.35f) * 1.55f).coerceIn(0f, 1f)
 
-        // Left pillar facet
         val leftPillar = Path().apply {
             moveTo(left, bottom)
             lineTo(left, top)
@@ -416,50 +404,47 @@ private fun DrawScope.drawFacetedGoldMEmblem(
         drawPath(
             path = leftPillar,
             brush = Brush.linearGradient(
-                colors = listOf(BrightChampagne, ChampagneGold, BronzeGold),
+                colors = listOf(Color(0xFFE7FFF6), EmeraldMintBright, EmeraldPrimary),
                 start = Offset(left, top),
                 end = Offset(left + colW, bottom)
             ),
             alpha = leftPillarAlpha
         )
 
-        // Left diagonal wing facet
         val leftWing = Path().apply {
             moveTo(left + colW, top)
             lineTo(center.x, innerValleyY)
             lineTo(center.x, valleyY)
-            lineTo(left + colW, top + colW * 1.45f)
+            lineTo(left + colW, top + colW * 1.4f)
             close()
         }
         drawPath(
             path = leftWing,
             brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFF3E2BA), ChampagneGold),
+                colors = listOf(Color(0xFFDCFFF2), EmeraldVibrant),
                 start = Offset(left + colW, top),
                 end = Offset(center.x, valleyY)
             ),
             alpha = diagAlpha
         )
 
-        // Right diagonal wing facet (slightly deeper shadow for 3D bevel contrast)
         val rightWing = Path().apply {
             moveTo(right - colW, top)
             lineTo(center.x, innerValleyY)
             lineTo(center.x, valleyY)
-            lineTo(right - colW, top + colW * 1.45f)
+            lineTo(right - colW, top + colW * 1.4f)
             close()
         }
         drawPath(
             path = rightWing,
             brush = Brush.linearGradient(
-                colors = listOf(ChampagneGold, BronzeGold),
+                colors = listOf(EmeraldVibrant, EmeraldPrimary),
                 start = Offset(center.x, innerValleyY),
                 end = Offset(right - colW, top)
             ),
             alpha = diagAlpha
         )
 
-        // Right pillar facet
         val rightPillar = Path().apply {
             moveTo(right - colW, top)
             lineTo(right, top)
@@ -470,39 +455,37 @@ private fun DrawScope.drawFacetedGoldMEmblem(
         drawPath(
             path = rightPillar,
             brush = Brush.linearGradient(
-                colors = listOf(BrightChampagne, ChampagneGold, BronzeGold),
+                colors = listOf(Color(0xFFC2FBE7), EmeraldVibrant, EmeraldPrimary),
                 start = Offset(right - colW, top),
                 end = Offset(right, bottom)
             ),
             alpha = rightPillarAlpha
         )
 
-        // Diamond-cut center crown crest matching the mockup
+        // Floating Emerald Leaf Crest above valley (matching Mockups 9 & 10)
         val crestAlpha = ((solidProgress - 0.55f) * 2.2f).coerceIn(0f, 1f)
         if (crestAlpha > 0.01f) {
-            val dTop = top + sizePx * 0.04f
-            val dH = sizePx * 0.22f
-            val dW = sizePx * 0.11f
-            val diamond = Path().apply {
-                moveTo(center.x, dTop)
-                lineTo(center.x + dW, dTop + dH * 0.48f)
-                lineTo(center.x, dTop + dH)
-                lineTo(center.x - dW, dTop + dH * 0.48f)
+            val lTop = top - sizePx * 0.02f
+            val lBottom = innerValleyY - sizePx * 0.16f
+            val lW = sizePx * 0.10f
+            val leaf = Path().apply {
+                moveTo(center.x, lTop)
+                quadraticTo(center.x + lW, (lTop + lBottom) * 0.5f, center.x, lBottom)
+                quadraticTo(center.x - lW, (lTop + lBottom) * 0.5f, center.x, lTop)
                 close()
             }
             drawPath(
-                path = diamond,
-                brush = Brush.verticalGradient(listOf(Color.White, BrightChampagne, ChampagneGold)),
+                path = leaf,
+                brush = Brush.verticalGradient(listOf(Color(0xFFEFFFF9), EmeraldMintBright, EmeraldPrimary)),
                 alpha = crestAlpha
             )
         }
 
-        // Specular light sweep across the emblem (4.0 - 5.0s)
         if (shimmerProgress in 0.02f..0.98f) {
             val sweepX = left + sizePx * shimmerProgress
             drawLine(
                 brush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.65f), Color.Transparent),
+                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.72f), Color.Transparent),
                     start = Offset(sweepX - 18.dp.toPx(), top),
                     end = Offset(sweepX + 18.dp.toPx(), bottom)
                 ),

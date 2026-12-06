@@ -223,7 +223,7 @@ fun ReportsScreen(
                 GoldPrimaryButton(
                     text = strings.exportPdfBtn,
                     icon = Icons.Default.PictureAsPdf,
-                    onClick = { pdfCreateLauncher.launch("MAMO_LIFE_Report.pdf") },
+                    onClick = { pdfCreateLauncher.launch("My_Day_Report.pdf") },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("export_pdf_button")

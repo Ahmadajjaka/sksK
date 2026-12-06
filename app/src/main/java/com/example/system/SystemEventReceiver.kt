@@ -22,6 +22,7 @@ class SystemEventReceiver : BroadcastReceiver() {
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                NotificationHelper.ensureChannels(appContext)
                 val repo = MamoRepository(MamoDatabase.getInstance(appContext))
                 rescheduleAll(appContext, repo, action == Intent.ACTION_TIMEZONE_CHANGED)
             } finally {

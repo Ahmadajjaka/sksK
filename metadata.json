@@ -1,5 +1,5 @@
 {
-  "name": "MAMO LIFE",
+  "name": "My Day",
   "description": "مساعدك الشخصي الذكي والفاخر لتنظيم المهام والتقويم والمنبهات والملاحظات والعادات والأهداف والنسخ الاحتياطي المشفر 100% دون إنترنت.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

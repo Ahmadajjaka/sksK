@@ -32,9 +32,12 @@ import com.example.data.local.entity.AlarmEntity
 import com.example.system.AlarmScheduler
 import com.example.system.NotificationHelper
 import com.example.ui.MamoUiState
+import com.example.ui.components.AlertDurationChipRow
 import com.example.ui.components.EmptyLuxuryState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldPrimaryButton
+import com.example.ui.components.MamoTimePickerDialog
+import com.example.ui.components.TimePillButton
 import com.example.ui.theme.LocalMamoColors
 import org.json.JSONArray
 
@@ -56,6 +59,7 @@ fun AlarmsScreen(
     )
 
     val canExact = AlarmScheduler.canScheduleExact(context)
+    val canFullScreen = NotificationHelper.canUseFullScreenIntent(context)
     var editingAlarm by remember { mutableStateOf<AlarmEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
@@ -115,6 +119,64 @@ fun AlarmsScreen(
                             }) {
                                 Text(strings.grantExactAlarm)
                             }
+                        }
+                    }
+                }
+            }
+
+            if (!canFullScreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                item {
+                    GlassCard(cornerRadius = 18.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = strings.fullScreenPermWarning,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = mamo.goldBright,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            }) {
+                                Text(strings.grantFullScreenPerm)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                var testScheduledMsg by remember { mutableStateOf(false) }
+                GlassCard(cornerRadius = 18.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                AlarmScheduler.scheduleTestNotificationIn5Seconds(
+                                    context = context,
+                                    title = if (strings.isArabic) "إنهاء التقرير" else "Finish Report",
+                                    message = strings.notifTimeToFinish
+                                )
+                                testScheduledMsg = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.testBackgroundNotifBtn)
+                        }
+                        if (testScheduledMsg) {
+                            Text(
+                                text = strings.testBackgroundNotifScheduled,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = mamo.goldBright
+                            )
                         }
                     }
                 }
@@ -208,6 +270,7 @@ fun AlarmsScreen(
     if (showEditor) {
         AlarmEditorDialog(
             initial = editingAlarm,
+            defaultDurationSeconds = state.settings.defaultAlertDurationSeconds,
             onDismiss = { showEditor = false },
             onSave = { alarm ->
                 onSaveAlarm(alarm)
@@ -220,6 +283,7 @@ fun AlarmsScreen(
 @Composable
 private fun AlarmEditorDialog(
     initial: AlarmEntity?,
+    defaultDurationSeconds: Int,
     onDismiss: () -> Unit,
     onSave: (AlarmEntity) -> Unit
 ) {
@@ -235,6 +299,8 @@ private fun AlarmEditorDialog(
     var customUri by remember { mutableStateOf(initial?.customAudioUri) }
     var volume by remember { mutableFloatStateOf(initial?.volume ?: 0.85f) }
     var snoozeMinutes by remember { mutableIntStateOf(initial?.snoozeMinutes ?: 10) }
+    var durationSeconds by remember { mutableIntStateOf(initial?.durationSeconds ?: defaultDurationSeconds) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -271,21 +337,14 @@ private fun AlarmEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = DateTimeUtils.formatAlarmTime(hour, minute, strings.isArabic),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = mamo.goldBright
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { hour = (hour + 1) % 24 }) { Text("+1h") }
-                        OutlinedButton(onClick = { minute = (minute + 5) % 60 }) { Text("+5m") }
-                    }
-                }
+                TimePillButton(
+                    hour = hour,
+                    minute = minute,
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("alarm_time_picker_btn")
+                )
 
                 // Weekday repeat toggles
                 Row(
@@ -353,6 +412,11 @@ private fun AlarmEditorDialog(
                         )
                     }
                 }
+
+                AlertDurationChipRow(
+                    selectedSeconds = durationSeconds,
+                    onSelect = { durationSeconds = it }
+                )
             }
         },
         confirmButton = {
@@ -361,7 +425,7 @@ private fun AlarmEditorDialog(
                 onClick = {
                     onSave(
                         (initial ?: AlarmEntity(label = label, hour = hour, minute = minute)).copy(
-                            label = label.trim().ifBlank { "MAMO LIFE" },
+                            label = label.trim().ifBlank { "MY Day" },
                             hour = hour,
                             minute = minute,
                             repeatDaysMask = repeatMask,
@@ -369,7 +433,8 @@ private fun AlarmEditorDialog(
                             toneKey = toneKey,
                             customAudioUri = customUri,
                             volume = volume,
-                            snoozeMinutes = snoozeMinutes
+                            snoozeMinutes = snoozeMinutes,
+                            durationSeconds = durationSeconds
                         )
                     )
                 }
@@ -377,6 +442,19 @@ private fun AlarmEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancel) } }
     )
+
+    if (showTimePicker) {
+        MamoTimePickerDialog(
+            initialHour = hour,
+            initialMinute = minute,
+            onDismiss = { showTimePicker = false },
+            onTimeSelected = { h, min ->
+                hour = h
+                minute = min
+                showTimePicker = false
+            }
+        )
+    }
 }
 
 private fun formatRepeatDays(mask: Int, isArabic: Boolean): String {

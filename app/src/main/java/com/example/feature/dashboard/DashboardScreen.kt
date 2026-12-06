@@ -1,42 +1,69 @@
 package com.example.feature.dashboard
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.i18n.LocalStrings
 import com.example.core.time.DateTimeUtils
 import com.example.data.local.entity.*
+import com.example.system.NotificationHelper
 import com.example.ui.MamoUiState
+import com.example.ui.components.BotanicalLeafDivider
+import com.example.ui.components.CircularGlassIconButton
 import com.example.ui.components.EmptyLuxuryState
 import com.example.ui.components.GlassCard
-import com.example.ui.components.MamoEmblemBadge
+import com.example.ui.components.GoldPrimaryButton
+import com.example.ui.components.MyDayTopHeader
 import com.example.ui.components.SectionHeader
-import com.example.ui.theme.LocalMamoColors
+import com.example.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlin.math.sin
 
 enum class QuickAddTarget { TASK, NOTE, EVENT, REMINDER, HABIT }
 
@@ -47,14 +74,24 @@ fun DashboardScreen(
     onVoiceBriefingClick: () -> Unit,
     onToggleTask: (TaskEntity) -> Unit,
     onToggleHabitToday: (Long) -> Unit,
+    onToggleGalaxyTheme: () -> Unit,
+    onOpenProfileSettings: () -> Unit,
     onOpenTasks: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenHabits: () -> Unit,
     onQuickAdd: (QuickAddTarget) -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
+
+    var hasNotificationPerm by remember { mutableStateOf(NotificationHelper.hasNotificationPermission(context)) }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted -> hasNotificationPerm = granted }
+    )
+    val canFullScreen = NotificationHelper.canUseFullScreenIntent(context)
 
     var currentMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -63,8 +100,6 @@ fun DashboardScreen(
             delay(15_000L)
         }
     }
-
-    var showQuickAddSheet by remember { mutableStateOf(false) }
 
     val todayEpochDay = DateTimeUtils.currentEpochDay()
     val startToday = DateTimeUtils.startOfEpochDayMillis(todayEpochDay)
@@ -80,9 +115,6 @@ fun DashboardScreen(
     val completedCount = remember(state.tasks) {
         state.tasks.count { it.status == TaskStatus.COMPLETED.name }
     }
-    val remainingCount = remember(state.tasks) {
-        state.tasks.count { it.status != TaskStatus.COMPLETED.name }
-    }
     val totalCount = state.tasks.size
     val completionFraction = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount.toFloat()
     val animatedProgress by animateFloatAsState(
@@ -91,510 +123,623 @@ fun DashboardScreen(
         label = "dashboardProgress"
     )
 
-    val nearestEvent = remember(state.events, currentMillis) {
-        state.events.firstOrNull { it.endAtUtc >= currentMillis }
-    }
-    val nextReminder = remember(state.reminders, currentMillis) {
-        state.reminders.firstOrNull { !it.isDismissed && it.triggerAtUtc >= currentMillis }
-    }
-    val todayCompletedHabits = remember(state.habitRecords, todayEpochDay) {
-        state.habitRecords.filter { it.epochDay == todayEpochDay && it.completed }.map { it.habitId }.toSet()
-    }
-    val recentNotes = remember(state.notes) {
-        state.notes.filter { !it.isArchived }.take(3)
-    }
-
     val greeting = when {
         DateTimeUtils.isMorning(currentMillis) -> strings.goodMorning
         DateTimeUtils.isAfternoon(currentMillis) -> strings.goodAfternoon
         else -> strings.goodEvening
     }
-    val greetingWithName = if (state.settings.userName.isNotBlank()) {
+    val greetingTitle = if (state.settings.userName.isNotBlank()) {
         "$greeting، ${state.settings.userName}"
     } else {
         greeting
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Top Greeting & Digital Clock Header
+    val isMilkyWayDark = mamo.isDark
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Centered MY Day Brand Header with Profile + Milky Way Sparkle Toggle
+        item {
+            MyDayTopHeader(
+                leadingAction = {
+                    CircularGlassIconButton(
+                        icon = Icons.Default.Person,
+                        contentDescription = strings.myAccountLabel,
+                        onClick = onOpenProfileSettings,
+                        modifier = Modifier.testTag("home_profile_btn")
+                    )
+                },
+                trailingAction = {
+                    CircularGlassIconButton(
+                        icon = Icons.Default.AutoAwesome,
+                        contentDescription = strings.milkyWayModeTitle,
+                        onClick = onToggleGalaxyTheme,
+                        modifier = Modifier.testTag("home_galaxy_toggle_icon")
+                    )
+                }
+            )
+        }
+
+        // 2. Hero Greeting + Subtitle + Botanical Leaf Divider + Date Pill (Mockups 2 & 6)
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = greetingTitle,
+                    style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
+                    color = mamo.textPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (isMilkyWayDark) strings.milkyWaySubtitle else strings.homeSubtitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = mamo.textSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                BotanicalLeafDivider()
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = mamo.glassSurface,
+                    border = BorderStroke(1.dp, mamo.glassBorder),
+                    shadowElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CalendarMonth,
+                            contentDescription = null,
+                            tint = mamo.goldBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = DateTimeUtils.formatDateHeader(currentMillis, strings.isArabic),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = mamo.textPrimary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Permission prompts if needed
+        if (!hasNotificationPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             item {
+                GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings.notificationPermWarning,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mamo.warning,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            modifier = Modifier.testTag("dashboard_grant_notif_btn")
+                        ) {
+                            Text(strings.grantNotificationPerm)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!canFullScreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            item {
+                GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings.fullScreenPermWarning,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mamo.goldBright,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            },
+                            modifier = Modifier.testTag("dashboard_grant_fullscreen_btn")
+                        ) {
+                            Text(strings.grantFullScreenPerm)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Today's Progress Ring Card (Mockups 2 & 6)
+        item {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("my_day_hero_card"),
+                cornerRadius = 24.dp,
+                elevated = true
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        MamoEmblemBadge(sizeDp = 42.dp)
-                        Column {
-                            Text(
-                                text = greetingWithName,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = mamo.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isMilkyWayDark) Icons.Default.TrackChanges else Icons.Default.Eco,
+                                contentDescription = null,
+                                tint = mamo.goldBright,
+                                modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = DateTimeUtils.formatDateHeader(currentMillis, strings.isArabic),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = mamo.textSecondary
+                                text = strings.todayProgressTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = mamo.textPrimary
                             )
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = String.format(strings.tasksOfFormat, completedCount, totalCount),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = mamo.textSecondary
+                        )
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = mamo.glassSurfaceElevated,
-                        border = BorderStroke(1.dp, mamo.glassBorder)
+                    // Circular Gradient Progress Ring
+                    Box(
+                        modifier = Modifier.size(92.dp),
+                        contentAlignment = Alignment.Center
                     ) {
+                        val ringStart = mamo.goldBright
+                        val ringEnd = mamo.ringSecondaryAccent
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeWidth = 9.dp.toPx()
+                            drawArc(
+                                color = mamo.glassBorder.copy(alpha = 0.35f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(listOf(ringStart, ringEnd, ringStart)),
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedProgress,
+                                useCenter = false,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
                         Text(
-                            text = DateTimeUtils.formatClockDigital(currentMillis),
+                            text = "${(completionFraction * 100).toInt()}%",
                             style = MaterialTheme.typography.titleLarge,
-                            color = mamo.goldBright,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            color = mamo.textPrimary
                         )
                     }
                 }
             }
+        }
 
-            // Hero MY DAY Card
+        // 4. Milky Way Galaxy Mode Toggle Card (Mockup 6)
+        item {
+            MilkyWayModeToggleCard(
+                isMilkyWayActive = isMilkyWayDark,
+                title = strings.milkyWayModeTitle,
+                statusText = if (isMilkyWayDark) strings.enabledBadge else strings.disabledBadge,
+                onClick = onToggleGalaxyTheme
+            )
+        }
+
+        // 5. Voice Briefing Card with Play Button & Animated Waveform (Mockups 2 & 6)
+        item {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_voice_briefing_btn"),
+                cornerRadius = 24.dp,
+                elevated = true,
+                onClick = onVoiceBriefingClick
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(mamo.goldBright, mamo.ringSecondaryAccent)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeaking) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = strings.voiceBriefingBtn,
+                            tint = if (isMilkyWayDark) Color(0xFF061B1A) else Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.voiceBriefingBtn,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = mamo.textPrimary
+                        )
+                        Text(
+                            text = strings.voiceBriefingSubtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = mamo.textSecondary
+                        )
+                    }
+
+                    VoiceWaveformVisualizer(
+                        active = isSpeaking,
+                        primaryColor = mamo.goldBright,
+                        secondaryColor = mamo.ringSecondaryAccent
+                    )
+                }
+            }
+        }
+
+        // 6. My Tasks Preview Header + Cards (Mockups 2 & 6)
+        item {
+            SectionHeader(
+                title = strings.myTasksSection,
+                actionLabel = strings.viewAllLabel,
+                onActionClick = onOpenTasks
+            )
+        }
+
+        if (activeTasks.isEmpty()) {
             item {
+                EmptyLuxuryState(
+                    icon = Icons.Default.TaskAlt,
+                    title = strings.myTasksSection,
+                    subtitle = strings.noTasksToday
+                )
+            }
+        } else {
+            items(activeTasks.take(3), key = { it.id }) { task ->
+                val isDone = task.status == TaskStatus.COMPLETED.name
                 GlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("my_day_hero_card"),
-                    elevated = true
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    onClick = onOpenTasks
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.myDayTitle,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = mamo.goldBright
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = strings.todayStatus,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = mamo.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                StatPill(
-                                    label = strings.completedLabel,
-                                    value = completedCount.toString(),
-                                    color = mamo.success
-                                )
-                                StatPill(
-                                    label = strings.remainingLabel,
-                                    value = remainingCount.toString(),
-                                    color = mamo.goldBright
-                                )
-                            }
-                        }
-
-                        // Completion Ring
-                        Box(
-                            modifier = Modifier.size(92.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val strokeWidth = 9.dp.toPx()
-                                drawArc(
-                                    color = mamo.glassBorder.copy(alpha = 0.25f),
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    color = mamo.goldBright,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f * animatedProgress,
-                                    useCenter = false,
-                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "${(completionFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = mamo.goldBright
-                                )
-                                Text(
-                                    text = strings.completionRate,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = mamo.textSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = mamo.glassBorder.copy(alpha = 0.25f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Nearest Event + Next Reminder + Voice Briefing Button
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.nearestEvent,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = mamo.textSecondary
-                            )
-                            Text(
-                                text = nearestEvent?.let {
-                                    "${it.title} • ${DateTimeUtils.formatTime(it.startAtUtc, strings.isArabic)}"
-                                } ?: strings.noEventsToday,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = mamo.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.nextReminder,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = mamo.textSecondary
-                            )
-                            Text(
-                                text = nextReminder?.let {
-                                    "${it.title} • ${DateTimeUtils.formatTime(it.triggerAtUtc, strings.isArabic)}"
-                                } ?: strings.noRemindersToday,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = mamo.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Surface(
-                        onClick = onVoiceBriefingClick,
-                        shape = RoundedCornerShape(14.dp),
-                        color = mamo.goldAccent.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, mamo.goldAccent.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("dashboard_voice_briefing_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeaking) Icons.Default.GraphicEq else Icons.Default.RecordVoiceOver,
-                                contentDescription = strings.voiceBriefingBtn,
-                                tint = mamo.goldBright,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.voiceBriefingBtn,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = mamo.goldBright
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Today's Tasks Preview
-            item {
-                SectionHeader(
-                    title = strings.navTasks,
-                    actionLabel = strings.allFilter,
-                    onActionClick = onOpenTasks
-                )
-            }
-
-            if (activeTasks.isEmpty()) {
-                item {
-                    EmptyLuxuryState(
-                        icon = Icons.Default.CheckCircleOutline,
-                        title = strings.navTasks,
-                        subtitle = strings.noTasksToday
-                    )
-                }
-            } else {
-                items(activeTasks.take(4), key = { it.id }) { task ->
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 18.dp,
-                        contentPadding = PaddingValues(14.dp),
-                        onClick = { onToggleTask(task) }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val isDone = task.status == TaskStatus.COMPLETED.name
-                            Checkbox(
-                                checked = isDone,
-                                onCheckedChange = { onToggleTask(task) }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = task.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (isDone) mamo.textSecondary else mamo.textPrimary,
-                                    textDecoration = if (isDone) TextDecoration.LineThrough else null,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        // Circular Completion Toggle
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isDone) mamo.goldBright else Color.Transparent
                                 )
-                                if (task.dueAtUtc != null) {
+                                .border(
+                                    width = 1.8.dp,
+                                    color = if (isDone) mamo.goldBright else mamo.textSecondary.copy(alpha = 0.55f),
+                                    shape = CircleShape
+                                )
+                                .clickable { onToggleTask(task) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isDone) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = strings.statusCompleted,
+                                    tint = if (isMilkyWayDark) Color(0xFF061B1A) else Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = task.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isDone) mamo.textSecondary else mamo.textPrimary,
+                                textDecoration = if (isDone) TextDecoration.LineThrough else null,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (task.dueAtUtc != null) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Schedule,
+                                        contentDescription = null,
+                                        tint = mamo.textSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                     Text(
-                                        text = "${DateTimeUtils.formatShortDate(task.dueAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(task.dueAtUtc, strings.isArabic)}",
+                                        text = DateTimeUtils.formatTime(task.dueAtUtc, strings.isArabic),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (task.status == TaskStatus.OVERDUE.name) mamo.danger else mamo.textSecondary
                                     )
                                 }
                             }
-                            PriorityChip(priority = task.priority)
                         }
-                    }
-                }
-            }
 
-            // Daily Habits Strip
-            item {
-                SectionHeader(
-                    title = strings.dailyHabits,
-                    actionLabel = strings.allFilter,
-                    onActionClick = onOpenHabits
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                val activeHabits = state.habits.filter { it.isActive }
-                if (activeHabits.isEmpty()) {
-                    EmptyLuxuryState(
-                        icon = Icons.Default.LocalFireDepartment,
-                        title = strings.dailyHabits,
-                        subtitle = strings.presetHabitsTitle
-                    )
-                } else {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(activeHabits, key = { it.id }) { habit ->
-                            val checked = todayCompletedHabits.contains(habit.id)
-                            GlassCard(
-                                cornerRadius = 18.dp,
-                                elevated = checked,
-                                onClick = { onToggleHabitToday(habit.id) },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (checked) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                                        contentDescription = habit.title,
-                                        tint = if (checked) mamo.success else mamo.goldAccent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = habit.title,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = mamo.textPrimary
-                                        )
-                                        Text(
-                                            text = "${habit.currentStreak} ${strings.daysUnit}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = mamo.goldAccent
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Upcoming Events & Reminders + Notes Summary
-            item {
-                SectionHeader(
-                    title = strings.upcomingEvents,
-                    actionLabel = strings.navCalendar,
-                    onActionClick = onOpenCalendar
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                val upcoming = state.events.filter { it.endAtUtc >= currentMillis }.take(2)
-                if (upcoming.isEmpty()) {
-                    EmptyLuxuryState(
-                        icon = Icons.Default.Event,
-                        title = strings.upcomingEvents,
-                        subtitle = strings.noEventsToday
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        upcoming.forEach { ev ->
-                            GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(ev.title, style = MaterialTheme.typography.titleMedium, color = mamo.textPrimary)
-                                        Text(
-                                            "${DateTimeUtils.formatShortDate(ev.startAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(ev.startAtUtc, strings.isArabic)}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = mamo.goldAccent
-                                        )
-                                    }
-                                    Icon(Icons.Default.EventAvailable, contentDescription = null, tint = mamo.goldBright)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                SectionHeader(
-                    title = strings.notesSummary,
-                    actionLabel = strings.moduleNotes,
-                    onActionClick = onOpenNotes
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                if (recentNotes.isEmpty()) {
-                    EmptyLuxuryState(
-                        icon = Icons.Default.NoteAlt,
-                        title = strings.moduleNotes,
-                        subtitle = strings.noteBody
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        recentNotes.forEach { note ->
-                            GlassCard(
-                                cornerRadius = 18.dp,
-                                contentPadding = PaddingValues(14.dp),
-                                onClick = onOpenNotes
-                            ) {
-                                Text(note.title, style = MaterialTheme.typography.titleMedium, color = mamo.textPrimary)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                val preview = if (note.isSensitive && state.settings.let { state.security.hideSensitiveContent }) {
-                                    "••••••••••••"
-                                } else {
-                                    note.content
-                                }
-                                Text(
-                                    text = preview,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = mamo.textSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = if (strings.isArabic) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = mamo.textSecondary
+                        )
                     }
                 }
             }
         }
 
-        // Quick-Add Floating Action Button
-        FloatingActionButton(
-            onClick = { showQuickAddSheet = true },
-            containerColor = mamo.goldBright,
-            contentColor = com.example.ui.theme.DarkNavy,
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("dashboard_quick_add_fab")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = strings.quickAddTitle)
-        }
-    }
-
-    if (showQuickAddSheet) {
-        AlertDialog(
-            onDismissRequest = { showQuickAddSheet = false },
-            title = { Text(strings.quickAddTitle, color = mamo.goldBright) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickAddRow(Icons.Default.CheckBox, strings.addTask) {
-                        showQuickAddSheet = false
-                        onQuickAdd(QuickAddTarget.TASK)
-                    }
-                    QuickAddRow(Icons.Default.Event, strings.addEvent) {
-                        showQuickAddSheet = false
-                        onQuickAdd(QuickAddTarget.EVENT)
-                    }
-                    QuickAddRow(Icons.Default.NoteAdd, strings.addNote) {
-                        showQuickAddSheet = false
-                        onQuickAdd(QuickAddTarget.NOTE)
-                    }
-                    QuickAddRow(Icons.Default.NotificationsActive, strings.addReminder) {
-                        showQuickAddSheet = false
-                        onQuickAdd(QuickAddTarget.REMINDER)
-                    }
-                    QuickAddRow(Icons.Default.LocalFireDepartment, strings.addHabit) {
-                        showQuickAddSheet = false
-                        onQuickAdd(QuickAddTarget.HABIT)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showQuickAddSheet = false }) {
-                    Text(strings.close)
-                }
+        // 7. Primary Bottom CTA: Add New Task + Quick Tool Pills (Mockup 2)
+        item {
+            Spacer(modifier = Modifier.height(2.dp))
+            GoldPrimaryButton(
+                text = strings.addNewTaskBtn,
+                icon = Icons.Default.Add,
+                onClick = { onQuickAdd(QuickAddTarget.TASK) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_quick_add_fab")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickShortcutChip(
+                    label = strings.addReminder,
+                    icon = Icons.Default.NotificationsActive,
+                    onClick = { onQuickAdd(QuickAddTarget.REMINDER) },
+                    modifier = Modifier.weight(1f)
+                )
+                QuickShortcutChip(
+                    label = strings.moduleHabits,
+                    icon = Icons.Default.LocalFireDepartment,
+                    onClick = onOpenHabits,
+                    modifier = Modifier.weight(1f)
+                )
+                QuickShortcutChip(
+                    label = strings.moduleNotes,
+                    icon = Icons.Default.NoteAlt,
+                    onClick = onOpenNotes,
+                    modifier = Modifier.weight(1f)
+                )
             }
-        )
+        }
     }
 }
 
 @Composable
-private fun QuickAddRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun MilkyWayModeToggleCard(
+    isMilkyWayActive: Boolean,
+    title: String,
+    statusText: String,
+    onClick: () -> Unit
+) {
     val mamo = LocalMamoColors.current
-    Surface(
+    GlassCard(
+        cornerRadius = 24.dp,
+        elevated = isMilkyWayActive,
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = mamo.glassSurface,
-        border = BorderStroke(1.dp, mamo.glassBorder),
-        modifier = Modifier.fillMaxWidth()
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("milky_way_mode_card")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(icon, contentDescription = label, tint = mamo.goldBright)
-            Text(label, style = MaterialTheme.typography.titleMedium, color = mamo.textPrimary)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isMilkyWayActive) CyanMintAccent.copy(alpha = 0.16f) else mamo.softMintBg
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = title,
+                    tint = if (isMilkyWayActive) CyanMintAccent else mamo.goldBright,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = mamo.textPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isMilkyWayActive) CyanMintAccent.copy(alpha = 0.20f) else mamo.softMintBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isMilkyWayActive) CyanMintAccent.copy(alpha = 0.55f) else mamo.glassBorder
+                    )
+                ) {
+                    Text(
+                        text = if (isMilkyWayActive) "$statusText ✦" else statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isMilkyWayActive) CyanMintAccent else mamo.goldBright,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Mini Spiral Milky Way Canvas Artwork (Mockup 6)
+            Canvas(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF0A1432), Color(0xFF1F2B63), Color(0xFF0E1B3E))
+                        )
+                    )
+            ) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                rotate(-22f, pivot = Offset(cx, cy)) {
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            listOf(
+                                Color(0xFFFDF2D6).copy(alpha = 0.85f),
+                                LavenderBlueAccent.copy(alpha = 0.55f),
+                                CyanMintAccent.copy(alpha = 0.25f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, cy),
+                            radius = size.width * 0.45f
+                        ),
+                        topLeft = Offset(cx - size.width * 0.44f, cy - size.height * 0.28f),
+                        size = Size(size.width * 0.88f, size.height * 0.56f)
+                    )
+                }
+                listOf(
+                    Offset(size.width * 0.18f, size.height * 0.25f),
+                    Offset(size.width * 0.82f, size.height * 0.22f),
+                    Offset(size.width * 0.74f, size.height * 0.78f),
+                    Offset(size.width * 0.26f, size.height * 0.76f)
+                ).forEach { pt ->
+                    drawCircle(Color.White.copy(alpha = 0.8f), radius = 1.4.dp.toPx(), center = pt)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun StatPill(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+private fun VoiceWaveformVisualizer(
+    active: Boolean,
+    primaryColor: Color,
+    secondaryColor: Color
+) {
+    val transition = rememberInfiniteTransition(label = "voiceWave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase"
+    )
+    val baseHeights = remember { listOf(0.28f, 0.52f, 0.38f, 0.86f, 0.62f, 0.96f, 0.54f, 0.78f, 0.40f, 0.26f) }
+
+    Canvas(
+        modifier = Modifier
+            .width(86.dp)
+            .height(34.dp)
+    ) {
+        val barW = 3.dp.toPx()
+        val gap = (size.width - barW * baseHeights.size) / (baseHeights.size - 1)
+        baseHeights.forEachIndexed { idx, hFrac ->
+            val animatedFrac = if (active) {
+                (hFrac * (0.55f + 0.45f * sin(phase + idx * 0.7f))).coerceIn(0.18f, 1f)
+            } else {
+                hFrac
+            }
+            val barH = size.height * animatedFrac
+            val x = idx * (barW + gap)
+            val y = (size.height - barH) / 2f
+            val color = if (idx % 2 == 0) primaryColor else secondaryColor
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, y),
+                size = Size(barW, barH),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickShortcutChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val mamo = LocalMamoColors.current
-    Column {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = mamo.textSecondary)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = mamo.glassSurface,
+        border = BorderStroke(1.dp, mamo.glassBorder),
+        modifier = modifier.defaultMinSize(minHeight = 44.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = mamo.goldBright,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = mamo.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

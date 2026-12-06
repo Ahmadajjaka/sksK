@@ -38,7 +38,7 @@ class MainActivity : FragmentActivity() {
 
             val ready = uiState as? MamoUiState.Ready
             val isArabic = (ready?.settings?.languageCode ?: "ar") == "ar"
-            val isDark = (ready?.settings?.themeMode ?: "DARK") == "DARK"
+            val isDark = (ready?.settings?.themeMode ?: "LIGHT") == "DARK"
             val fontScale = ready?.settings?.fontScale ?: 1.0f
             val hideSensitive = ready?.security?.hideSensitiveContent ?: true
 

@@ -26,7 +26,7 @@ object PdfReportExporter {
         stats: List<DailyStatisticsEntity>
     ): File {
         val dir = File(context.filesDir, "reports").apply { mkdirs() }
-        val file = File(dir, "MAMO_LIFE_Report_${System.currentTimeMillis()}.pdf")
+        val file = File(dir, "My_Day_Report_${System.currentTimeMillis()}.pdf")
         file.outputStream().use { out ->
             writePdf(out, isArabic, userName, tasks, habits, goals, stats)
         }
@@ -67,32 +67,32 @@ object PdfReportExporter {
         val page = pdf.startPage(pageInfo)
         val canvas = page.canvas
 
-        val bgPaint = Paint().apply { color = Color.parseColor("#101827") }
-        val goldPaint = Paint().apply {
-            color = Color.parseColor("#C8A96B")
+        val bgPaint = Paint().apply { color = Color.parseColor("#09362C") }
+        val accentPaint = Paint().apply {
+            color = Color.parseColor("#36E2BE")
             textSize = 22f
             isFakeBoldText = true
             isAntiAlias = true
         }
         val titlePaint = Paint().apply {
-            color = Color.parseColor("#F7F4ED")
+            color = Color.parseColor("#F5F7F2")
             textSize = 15f
             isFakeBoldText = true
             isAntiAlias = true
         }
         val bodyPaint = Paint().apply {
-            color = Color.parseColor("#D1D5DB")
+            color = Color.parseColor("#D9E8E2")
             textSize = 12f
             isAntiAlias = true
         }
         val dividerPaint = Paint().apply {
-            color = Color.parseColor("#C8A96B")
+            color = Color.parseColor("#19A986")
             strokeWidth = 1.5f
         }
 
-        // Luxury Midnight Navy header banner
+        // Emerald header banner
         canvas.drawRect(0f, 0f, 595f, 110f, bgPaint)
-        canvas.drawText("MAMO LIFE — YOUR LIFE. ORGANIZED.", 40f, 48f, goldPaint)
+        canvas.drawText("MY Day — YOUR LIFE. ORGANIZED.", 40f, 48f, accentPaint)
         val subtitle = if (isArabic) {
             "التقرير الشخصي الشامل • $userName • ${DateTimeUtils.formatDateHeader(System.currentTimeMillis(), true)}"
         } else {
@@ -101,7 +101,7 @@ object PdfReportExporter {
         canvas.drawText(subtitle, 40f, 80f, bodyPaint)
 
         // Body background
-        val lightBg = Paint().apply { color = Color.parseColor("#17243A") }
+        val lightBg = Paint().apply { color = Color.parseColor("#0F2D27") }
         canvas.drawRect(0f, 110f, 595f, 842f, lightBg)
 
         var y = 150f
@@ -109,7 +109,7 @@ object PdfReportExporter {
         val overdue = tasks.count { it.status == TaskStatus.OVERDUE.name }
         val pending = tasks.size - completed
 
-        canvas.drawText(if (isArabic) "ملخص المهام" else "Tasks Overview", 40f, y, goldPaint.apply { textSize = 16f })
+        canvas.drawText(if (isArabic) "ملخص المهام" else "Tasks Overview", 40f, y, accentPaint.apply { textSize = 16f })
         y += 10f
         canvas.drawLine(40f, y, 555f, y, dividerPaint)
         y += 24f
@@ -120,7 +120,7 @@ object PdfReportExporter {
         )
         y += 32f
 
-        canvas.drawText(if (isArabic) "أفضل العادات" else "Top Habits", 40f, y, goldPaint)
+        canvas.drawText(if (isArabic) "أفضل العادات" else "Top Habits", 40f, y, accentPaint)
         y += 10f
         canvas.drawLine(40f, y, 555f, y, dividerPaint)
         y += 22f
@@ -135,7 +135,7 @@ object PdfReportExporter {
         }
         y += 16f
 
-        canvas.drawText(if (isArabic) "تقدم الأهداف" else "Goals Progress", 40f, y, goldPaint)
+        canvas.drawText(if (isArabic) "تقدم الأهداف" else "Goals Progress", 40f, y, accentPaint)
         y += 10f
         canvas.drawLine(40f, y, 555f, y, dividerPaint)
         y += 22f
@@ -150,7 +150,7 @@ object PdfReportExporter {
         }
         y += 16f
 
-        canvas.drawText(if (isArabic) "سجل الإنجاز اليومي" else "Recent Daily Scores", 40f, y, goldPaint)
+        canvas.drawText(if (isArabic) "سجل الإنجاز اليومي" else "Recent Daily Scores", 40f, y, accentPaint)
         y += 10f
         canvas.drawLine(40f, y, 555f, y, dividerPaint)
         y += 22f

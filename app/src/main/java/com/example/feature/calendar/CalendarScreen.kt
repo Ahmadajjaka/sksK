@@ -13,15 +13,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,9 +31,15 @@ import com.example.data.local.entity.EventEntity
 import com.example.data.local.entity.RecurrenceType
 import com.example.data.local.entity.TaskEntity
 import com.example.ui.MamoUiState
+import com.example.ui.components.CircularGlassIconButton
+import com.example.ui.components.DatePillButton
 import com.example.ui.components.EmptyLuxuryState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldPrimaryButton
+import com.example.ui.components.MamoDatePickerDialog
+import com.example.ui.components.MamoTimePickerDialog
+import com.example.ui.components.MyDayTopHeader
+import com.example.ui.components.TimePillButton
 import com.example.ui.theme.LocalMamoColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -48,7 +53,8 @@ fun CalendarScreen(
     state: MamoUiState.Ready,
     openEditorSignal: Int,
     onSaveEvent: (EventEntity) -> Unit,
-    onDeleteEvent: (EventEntity) -> Unit
+    onDeleteEvent: (EventEntity) -> Unit,
+    onOpenProfileSettings: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val mamo = LocalMamoColors.current
@@ -93,21 +99,81 @@ fun CalendarScreen(
         state.events.filter { it.startAtUtc <= rangeEnd && it.endAtUtc >= rangeStart }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
+    val weekdayNames = remember(strings.isArabic) {
+        if (strings.isArabic) {
+            listOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+        } else {
+            listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        }
+    }
 
-            Row(
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            MyDayTopHeader(
+                leadingAction = {
+                    CircularGlassIconButton(
+                        icon = Icons.Default.Person,
+                        contentDescription = strings.myAccountLabel,
+                        onClick = onOpenProfileSettings
+                    )
+                }
+            )
+        }
+
+        // Bold Title + Month Navigation Pill (Mockup 1)
+        item {
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(strings.navCalendar, style = MaterialTheme.typography.headlineMedium, color = mamo.textPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = strings.navCalendar,
+                    style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
+                    color = mamo.textPrimary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularGlassIconButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Previous Month",
+                        onClick = { monthOffset-- }
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = mamo.glassSurfaceElevated,
+                        border = BorderStroke(1.dp, mamo.glassBorder)
+                    ) {
+                        Text(
+                            text = monthHeader,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = mamo.textPrimary,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                        )
+                    }
+
+                    CircularGlassIconButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Next Month",
+                        onClick = { monthOffset++ }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         CalendarViewMode.DAY to strings.dayView,
                         CalendarViewMode.WEEK to strings.weekView,
@@ -121,40 +187,41 @@ fun CalendarScreen(
                     }
                 }
             }
+        }
 
-            Text(
-                text = "${DateTimeUtils.currentTimezoneDisplay()} • ${strings.timezoneAutoNote}",
-                style = MaterialTheme.typography.labelMedium,
-                color = mamo.textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (viewMode == CalendarViewMode.MONTH) {
-                GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(12.dp)) {
+        if (viewMode == CalendarViewMode.MONTH) {
+            item {
+                GlassCard(cornerRadius = 24.dp, elevated = true, contentPadding = PaddingValues(14.dp)) {
+                    // Weekday Header Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(onClick = { monthOffset-- }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous Month", tint = mamo.goldAccent)
-                        }
-                        Text(monthHeader, style = MaterialTheme.typography.titleMedium, color = mamo.goldBright, fontWeight = FontWeight.Bold)
-                        IconButton(onClick = { monthOffset++ }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next Month", tint = mamo.goldAccent)
+                        weekdayNames.forEach { dayName ->
+                            Text(
+                                text = dayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = mamo.textSecondary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     val daysInMonth = displayedMonthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
                     val firstDayOfWeek = displayedMonthCal.get(Calendar.DAY_OF_WEEK) - 1
                     val cells = List(firstDayOfWeek) { null } + (1..daysInMonth).toList()
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         cells.chunked(7).forEach { week ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 for (i in 0 until 7) {
                                     val dayNum = week.getOrNull(i)
                                     if (dayNum == null) {
@@ -166,35 +233,42 @@ fun CalendarScreen(
                                         val dayEpoch = DateTimeUtils.epochDayFromMillis(cellCal.timeInMillis)
                                         val start = DateTimeUtils.startOfEpochDayMillis(dayEpoch)
                                         val end = DateTimeUtils.endOfEpochDayMillis(dayEpoch)
-                                        val hasEvent = state.events.any { it.startAtUtc <= end && it.endAtUtc >= start }
+                                        val hasActivity = state.events.any { it.startAtUtc <= end && it.endAtUtc >= start } ||
+                                            state.tasks.any { it.dueAtUtc != null && it.dueAtUtc in start..end }
                                         val isSelected = dayEpoch == selectedEpochDay
 
-                                        Box(
+                                        Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .padding(2.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isSelected) mamo.goldBright else androidx.compose.ui.graphics.Color.Transparent)
                                                 .clickable { selectedEpochDay = dayEpoch }
-                                                .padding(vertical = 6.dp),
-                                            contentAlignment = Alignment.Center
+                                                .padding(vertical = 2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSelected) mamo.primaryButtonBg else Color.Transparent),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                                 Text(
                                                     text = dayNum.toString(),
                                                     style = MaterialTheme.typography.bodyMedium,
-                                                    color = if (isSelected) com.example.ui.theme.DarkNavy else mamo.textPrimary,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                    color = if (isSelected) mamo.primaryButtonFg else mamo.textPrimary,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                     textAlign = TextAlign.Center
                                                 )
-                                                if (hasEvent) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(5.dp)
-                                                            .clip(CircleShape)
-                                                            .background(if (isSelected) com.example.ui.theme.DarkNavy else mamo.goldAccent)
-                                                    )
-                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            if (hasActivity) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(mamo.goldBright)
+                                                )
+                                            } else {
+                                                Spacer(modifier = Modifier.height(5.dp))
                                             }
                                         }
                                     }
@@ -203,73 +277,133 @@ fun CalendarScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
+        }
 
-            if (visibleEvents.isEmpty()) {
+        // Section Header: Upcoming Events (Mockup 1)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Eco,
+                    contentDescription = null,
+                    tint = mamo.goldBright,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = strings.upcomingEvents,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = mamo.textPrimary
+                )
+            }
+        }
+
+        if (visibleEvents.isEmpty()) {
+            item {
                 EmptyLuxuryState(
                     icon = Icons.Default.Event,
                     title = DateTimeUtils.formatShortDate(DateTimeUtils.startOfEpochDayMillis(selectedEpochDay), strings.isArabic),
                     subtitle = strings.noEventsToday
                 )
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            }
+        } else {
+            items(visibleEvents, key = { it.id }) { event ->
+                val linkedTask = state.tasks.firstOrNull { it.id == event.linkedTaskId }
+                GlassCard(
+                    cornerRadius = 22.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    onClick = {
+                        editingEvent = event
+                        showEditor = true
+                    }
                 ) {
-                    items(visibleEvents, key = { it.id }) { event ->
-                        val linkedTask = state.tasks.firstOrNull { it.id == event.linkedTaskId }
-                        GlassCard(
-                            cornerRadius = 18.dp,
-                            contentPadding = PaddingValues(14.dp),
-                            onClick = {
-                                editingEvent = event
-                                showEditor = true
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(mamo.softMintBg),
+                            contentAlignment = Alignment.Center
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.EventAvailable,
+                                contentDescription = null,
+                                tint = mamo.goldBright,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = event.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = mamo.textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(event.title, style = MaterialTheme.typography.titleMedium, color = mamo.textPrimary)
-                                    Text(
-                                        "${DateTimeUtils.formatShortDate(event.startAtUtc, strings.isArabic)} • ${DateTimeUtils.formatTime(event.startAtUtc, strings.isArabic)} - ${DateTimeUtils.formatTime(event.endAtUtc, strings.isArabic)}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = mamo.goldAccent
-                                    )
-                                    if (linkedTask != null) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Icon(Icons.Default.Link, contentDescription = null, tint = mamo.goldBright, modifier = Modifier.size(14.dp))
-                                            Text(linkedTask.title, style = MaterialTheme.typography.labelMedium, color = mamo.textSecondary)
-                                        }
-                                    }
-                                }
-                                IconButton(onClick = { onDeleteEvent(event) }) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, tint = mamo.textSecondary)
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = null,
+                                    tint = mamo.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "${DateTimeUtils.formatTime(event.startAtUtc, strings.isArabic)} - ${DateTimeUtils.formatTime(event.endAtUtc, strings.isArabic)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = mamo.textSecondary
+                                )
+                            }
+                            if (linkedTask != null) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.Link, contentDescription = null, tint = mamo.goldBright, modifier = Modifier.size(14.dp))
+                                    Text(linkedTask.title, style = MaterialTheme.typography.labelMedium, color = mamo.goldBright)
                                 }
                             }
+                        }
+                        IconButton(onClick = { onDeleteEvent(event) }) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, tint = mamo.textSecondary)
                         }
                     }
                 }
             }
         }
 
-        FloatingActionButton(
-            onClick = {
-                editingEvent = null
-                showEditor = true
-            },
-            containerColor = mamo.goldBright,
-            contentColor = com.example.ui.theme.DarkNavy,
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("add_event_fab")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = strings.addEvent)
+        // Full-width Emerald CTA Pill Button (Mockup 1)
+        item {
+            GoldPrimaryButton(
+                text = strings.addEvent,
+                icon = Icons.Default.Add,
+                onClick = {
+                    editingEvent = null
+                    showEditor = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("add_event_fab")
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "${DateTimeUtils.currentTimezoneDisplay()} • ${strings.timezoneAutoNote}",
+                style = MaterialTheme.typography.labelMedium,
+                color = mamo.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
@@ -300,11 +434,40 @@ fun EventEditorDialog(
 
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
-    var startHour by remember {
-        mutableIntStateOf(
-            if (initial != null) Calendar.getInstance().apply { timeInMillis = initial.startAtUtc }.get(Calendar.HOUR_OF_DAY) else 10
-        )
+
+    val startInitCal = remember(initial?.startAtUtc, selectedEpochDay) {
+        Calendar.getInstance().apply {
+            if (initial != null) {
+                timeInMillis = initial.startAtUtc
+            } else {
+                timeInMillis = DateTimeUtils.startOfEpochDayMillis(selectedEpochDay)
+                set(Calendar.HOUR_OF_DAY, 10)
+                set(Calendar.MINUTE, 0)
+            }
+        }
     }
+    val endInitCal = remember(initial?.endAtUtc, startInitCal) {
+        Calendar.getInstance().apply {
+            if (initial != null) {
+                timeInMillis = initial.endAtUtc
+            } else {
+                timeInMillis = startInitCal.timeInMillis + 3_600_000L
+            }
+        }
+    }
+
+    var year by remember { mutableIntStateOf(startInitCal.get(Calendar.YEAR)) }
+    var month by remember { mutableIntStateOf(startInitCal.get(Calendar.MONTH)) }
+    var dayOfMonth by remember { mutableIntStateOf(startInitCal.get(Calendar.DAY_OF_MONTH)) }
+    var startHour by remember { mutableIntStateOf(startInitCal.get(Calendar.HOUR_OF_DAY)) }
+    var startMinute by remember { mutableIntStateOf(startInitCal.get(Calendar.MINUTE)) }
+    var endHour by remember { mutableIntStateOf(endInitCal.get(Calendar.HOUR_OF_DAY)) }
+    var endMinute by remember { mutableIntStateOf(endInitCal.get(Calendar.MINUTE)) }
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showStartTimePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
+
     var reminderOffset by remember { mutableIntStateOf(initial?.reminderOffsetMinutes ?: 30) }
     var linkedTaskId by remember { mutableStateOf(initial?.linkedTaskId) }
     var recurrence by remember { mutableStateOf(initial?.recurrenceRule ?: RecurrenceType.NONE.name) }
@@ -328,13 +491,35 @@ fun EventEditorDialog(
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
+                DatePillButton(
+                    year = year,
+                    month = month,
+                    dayOfMonth = dayOfMonth,
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("event_date_picker_btn")
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("${String.format("%02d:00", startHour)} - ${String.format("%02d:00", (startHour + 1) % 24)}", color = mamo.goldBright)
-                    OutlinedButton(onClick = { startHour = (startHour + 1) % 24 }) { Text("+1h") }
+                    TimePillButton(
+                        hour = startHour,
+                        minute = startMinute,
+                        onClick = { showStartTimePicker = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("event_start_time_picker_btn")
+                    )
+                    TimePillButton(
+                        hour = endHour,
+                        minute = endMinute,
+                        onClick = { showEndTimePicker = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("event_end_time_picker_btn")
+                    )
                 }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -375,14 +560,16 @@ fun EventEditorDialog(
                 text = strings.save,
                 enabled = title.isNotBlank(),
                 onClick = {
-                    val startBase = DateTimeUtils.startOfEpochDayMillis(selectedEpochDay)
-                    val cal = Calendar.getInstance().apply {
-                        timeInMillis = startBase
-                        set(Calendar.HOUR_OF_DAY, startHour)
-                        set(Calendar.MINUTE, 0)
+                    val startCal = Calendar.getInstance().apply {
+                        set(year, month, dayOfMonth, startHour, startMinute, 0)
+                        set(Calendar.MILLISECOND, 0)
                     }
-                    val startUtc = cal.timeInMillis
-                    val endUtc = startUtc + 3_600_000L
+                    val endCal = Calendar.getInstance().apply {
+                        set(year, month, dayOfMonth, endHour, endMinute, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val startUtc = startCal.timeInMillis
+                    val endUtc = if (endCal.timeInMillis > startUtc) endCal.timeInMillis else startUtc + 3_600_000L
                     onSave(
                         (initial ?: EventEntity(
                             title = title,
@@ -407,4 +594,43 @@ fun EventEditorDialog(
             TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
+
+    if (showDatePicker) {
+        MamoDatePickerDialog(
+            initialYear = year,
+            initialMonth = month,
+            initialDayOfMonth = dayOfMonth,
+            onDismiss = { showDatePicker = false },
+            onDateSelected = { y, m, d ->
+                year = y
+                month = m
+                dayOfMonth = d
+                showDatePicker = false
+            }
+        )
+    }
+    if (showStartTimePicker) {
+        MamoTimePickerDialog(
+            initialHour = startHour,
+            initialMinute = startMinute,
+            onDismiss = { showStartTimePicker = false },
+            onTimeSelected = { h, min ->
+                startHour = h
+                startMinute = min
+                showStartTimePicker = false
+            }
+        )
+    }
+    if (showEndTimePicker) {
+        MamoTimePickerDialog(
+            initialHour = endHour,
+            initialMinute = endMinute,
+            onDismiss = { showEndTimePicker = false },
+            onTimeSelected = { h, min ->
+                endHour = h
+                endMinute = min
+                showEndTimePicker = false
+            }
+        )
+    }
 }

@@ -28,6 +28,8 @@ import com.example.ui.MamoUiState
 import com.example.ui.components.EmptyLuxuryState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldPrimaryButton
+import com.example.ui.components.MamoTimePickerDialog
+import com.example.ui.components.TimePillButton
 import com.example.ui.theme.LocalMamoColors
 
 @Composable
@@ -257,7 +259,10 @@ fun HabitEditorDialog(
 
     var title by remember { mutableStateOf(initial?.title.orEmpty()) }
     var weeklyTarget by remember { mutableIntStateOf(initial?.weeklyTarget ?: 5) }
-    var preferredHour by remember { mutableIntStateOf((initial?.preferredTimeMinutes ?: 480) / 60) }
+    val initMins = initial?.preferredTimeMinutes ?: 480
+    var preferredHour by remember { mutableIntStateOf(initMins / 60) }
+    var preferredMinute by remember { mutableIntStateOf(initMins % 60) }
+    var showTimePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -282,14 +287,14 @@ fun HabitEditorDialog(
                         OutlinedButton(onClick = { weeklyTarget = (weeklyTarget + 1).coerceAtMost(7) }) { Text("+") }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(String.format("%02d:00", preferredHour), color = mamo.goldBright, fontWeight = FontWeight.Bold)
-                    OutlinedButton(onClick = { preferredHour = (preferredHour + 1) % 24 }) { Text("+1h") }
-                }
+                TimePillButton(
+                    hour = preferredHour,
+                    minute = preferredMinute,
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("habit_time_picker_btn")
+                )
             }
         },
         confirmButton = {
@@ -301,7 +306,7 @@ fun HabitEditorDialog(
                         (initial ?: HabitEntity(title = title)).copy(
                             title = title.trim(),
                             weeklyTarget = weeklyTarget,
-                            preferredTimeMinutes = preferredHour * 60
+                            preferredTimeMinutes = preferredHour * 60 + preferredMinute
                         )
                     )
                 }
@@ -311,4 +316,17 @@ fun HabitEditorDialog(
             TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
+
+    if (showTimePicker) {
+        MamoTimePickerDialog(
+            initialHour = preferredHour,
+            initialMinute = preferredMinute,
+            onDismiss = { showTimePicker = false },
+            onTimeSelected = { h, min ->
+                preferredHour = h
+                preferredMinute = min
+                showTimePicker = false
+            }
+        )
+    }
 }

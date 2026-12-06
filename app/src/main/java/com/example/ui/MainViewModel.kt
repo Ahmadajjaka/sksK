@@ -53,6 +53,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _showDesignerWelcome = MutableStateFlow(false)
+    val showDesignerWelcome: StateFlow<Boolean> = _showDesignerWelcome.asStateFlow()
+
     private var backgroundTimestampMs: Long = 0L
 
     private val firstBundle = combine(
@@ -167,6 +170,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             _isUnlocked.value = true
+            _showDesignerWelcome.value = true
             playWelcomeMusicIfConfigured()
         }
     }
@@ -176,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val valid = SecurityCryptoManager.verifyPin(pin, current.pinSaltBase64, current.pinHashBase64)
         if (valid) {
             _isUnlocked.value = true
+            _showDesignerWelcome.value = true
             viewModelScope.launch {
                 repository.updateSecurity(current.copy(lastUnlockedAtUtc = System.currentTimeMillis()))
                 playWelcomeMusicIfConfigured()
@@ -187,6 +192,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun unlockViaBiometrics() {
         val current = (uiState.value as? MamoUiState.Ready)?.security ?: return
         _isUnlocked.value = true
+        _showDesignerWelcome.value = true
         viewModelScope.launch {
             repository.updateSecurity(current.copy(lastUnlockedAtUtc = System.currentTimeMillis()))
             playWelcomeMusicIfConfigured()
@@ -194,10 +200,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun unlockNoPin() {
-        _isUnlocked.value = true
-        viewModelScope.launch {
-            playWelcomeMusicIfConfigured()
+        if (!_isUnlocked.value) {
+            _isUnlocked.value = true
+            _showDesignerWelcome.value = true
+            viewModelScope.launch {
+                playWelcomeMusicIfConfigured()
+            }
         }
+    }
+
+    fun dismissDesignerWelcome() {
+        _showDesignerWelcome.value = false
     }
 
     private suspend fun playWelcomeMusicIfConfigured() {
@@ -281,20 +294,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Tasks & Reminders ---
-    fun saveTask(task: TaskEntity, createReminder: Boolean = true) {
+    fun saveTask(
+        task: TaskEntity,
+        createReminder: Boolean = true,
+        reminderDurationSeconds: Int? = null
+    ) {
         viewModelScope.launch {
             val id = repository.saveTask(task)
             val due = task.dueAtUtc
             if (createReminder && due != null && task.status != TaskStatus.COMPLETED.name) {
                 val trigger = due - (task.reminderLeadMinutes * 60_000L)
                 if (trigger > System.currentTimeMillis()) {
+                    val dur = reminderDurationSeconds ?: repository.getSettingsOnce().defaultAlertDurationSeconds
                     val remId = repository.saveReminder(
                         ReminderEntity(
                             title = task.title,
                             message = task.description,
                             triggerAtUtc = trigger,
                             sourceType = ReminderSourceType.TASK.name,
-                            sourceId = id
+                            sourceId = id,
+                            durationSeconds = dur
                         )
                     )
                     repository.getReminderById(remId)?.let { AlarmScheduler.scheduleReminder(app, it) }
@@ -317,13 +336,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val id = repository.saveEvent(event)
             val trigger = event.startAtUtc - (event.reminderOffsetMinutes * 60_000L)
             if (trigger > System.currentTimeMillis() && event.reminderOffsetMinutes >= 0) {
+                val dur = repository.getSettingsOnce().defaultAlertDurationSeconds
                 val remId = repository.saveReminder(
                     ReminderEntity(
                         title = event.title,
                         message = event.description,
                         triggerAtUtc = trigger,
                         sourceType = ReminderSourceType.EVENT.name,
-                        sourceId = id
+                        sourceId = id,
+                        durationSeconds = dur
                     )
                 )
                 repository.getReminderById(remId)?.let { AlarmScheduler.scheduleReminder(app, it) }
