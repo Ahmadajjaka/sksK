@@ -30,28 +30,58 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      # 1. Download project
       - name: Checkout source
         uses: actions/checkout@v4
 
+      # 2. Java 21
       - name: Set up Java 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      # 3. Use preinstalled Android SDK
+      - name: Configure Android SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          sdkmanager --install \
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+
+          if [ ! -d "$SDK" ]; then
+            echo "ERROR: Android SDK directory not found: $SDK"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found."
+            exit 1
+          fi
+
+          echo "Using SDK: $SDK"
+          echo "Using sdkmanager: $SDKMANAGER"
+
+          "$SDKMANAGER" --sdk_root="$SDK" --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
+          test -d "$SDK/platforms/android-36"
+          test -x "$SDK/build-tools/36.0.0/apksigner"
+          test -x "$SDK/build-tools/36.0.0/zipalign"
+
+          echo "Android SDK configured successfully."
+
+      # 4. Restore the same permanent signing key
       - name: Restore permanent debug signing key
         shell: bash
         env:
@@ -78,12 +108,15 @@ jobs:
 
           echo "Permanent signing key restored successfully."
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # 5. Gradle wrapper
+      - name: Prepare Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --version
 
-      - name: Check Gradle version
-        run: ./gradlew --version
-
+      # 6. Build APK
       - name: Build clean debug APK
         shell: bash
         run: |
@@ -95,15 +128,16 @@ jobs:
             clean \
             assembleDebug
 
+      # 7. Verify APK and print fingerprints
       - name: Verify APK and print fingerprints
         shell: bash
         run: |
           set -euo pipefail
 
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          APKSIGNER="$BUILD_TOOLS/apksigner"
-          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          APKSIGNER="$TOOLS/apksigner"
+          ZIPALIGN="$TOOLS/zipalign"
 
           test -s "$APK"
           test -x "$APKSIGNER"
@@ -115,7 +149,7 @@ jobs:
           echo "Checking APK alignment..."
           "$ZIPALIGN" -c -v 4 "$APK"
 
-          echo "Checking APK signature..."
+          echo "Checking APK signature and certificate fingerprints..."
           "$APKSIGNER" verify --verbose --print-certs "$APK"
 
           mkdir -p release
@@ -123,8 +157,7 @@ jobs:
           OUT="release/MAMO-LIFE-${GITHUB_RUN_NUMBER}.apk"
           cp "$APK" "$OUT"
 
-          echo "Checking final APK..."
-          unzip -t "$OUT"
+          echo "Verifying final APK..."
           "$APKSIGNER" verify --verbose --print-certs "$OUT"
 
           echo "Calculating SHA256..."
@@ -134,6 +167,7 @@ jobs:
 
           echo "APK verification completed successfully."
 
+      # 8. Upload APK
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -145,6 +179,7 @@ jobs:
           retention-days: 30
           compression-level: 0
 
+      # 9. Publish downloadable release
       - name: Publish downloadable GitHub Release
         uses: softprops/action-gh-release@v2
         with:
