@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.example.data.local.MamoDatabase
 import com.example.data.local.entity.TaskStatus
 import com.example.data.repository.MamoRepository
+import com.example.system.AlarmAudioService
 import com.example.system.AlarmRingActivity
 import com.example.system.AlarmScheduler
 import com.example.system.AlarmTriggerReceiver
@@ -76,13 +77,24 @@ class OverdueCheckWorker(
                 } else {
                     settings.defaultAlertDurationSeconds
                 }
+                val body = reminder.message.ifBlank {
+                    if (isAr) "حان وقت إنجاز مهمتك" else "Time to finish your task"
+                }
+                AlarmAudioService.start(
+                    context = applicationContext,
+                    alertType = AlarmTriggerReceiver.ALERT_TYPE_REMINDER,
+                    alarmId = -1L,
+                    reminderId = reminder.id,
+                    label = reminder.title,
+                    message = body,
+                    durationSeconds = duration,
+                    isArabic = isAr
+                )
                 NotificationHelper.showReminderFullScreenNotification(
                     context = applicationContext,
                     reminderId = reminder.id,
                     title = reminder.title,
-                    message = reminder.message.ifBlank {
-                        if (isAr) "حان وقت إنجاز مهمتك" else "Time to finish your task"
-                    },
+                    message = body,
                     durationSeconds = duration,
                     finishLabel = if (isAr) "إنهاء التذكير" else "Finish Reminder",
                     oneHourLabel = if (isAr) "تذكيري بعد ساعة" else "Remind in 1h",
@@ -156,6 +168,16 @@ class ReminderFallbackWorker(
 
         repo.saveReminder(reminder.copy(isTriggered = true))
         NotificationHelper.ensureChannels(applicationContext)
+        AlarmAudioService.start(
+            context = applicationContext,
+            alertType = AlarmTriggerReceiver.ALERT_TYPE_REMINDER,
+            alarmId = -1L,
+            reminderId = reminder.id,
+            label = reminder.title,
+            message = body,
+            durationSeconds = effectiveDuration,
+            isArabic = isAr
+        )
         NotificationHelper.showReminderFullScreenNotification(
             context = applicationContext,
             reminderId = reminder.id,

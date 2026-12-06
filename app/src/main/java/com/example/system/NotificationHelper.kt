@@ -22,7 +22,9 @@ import com.example.R
 object NotificationHelper {
 
     const val CHANNEL_ALARMS = "mamo_alarms"
+    const val CHANNEL_ALARMS_ACTIVE = "myday_alarms_active_v3"
     const val CHANNEL_REMINDERS_V2 = "myday_reminders_v2"
+    const val CHANNEL_REMINDERS_ACTIVE = "myday_reminders_active_v3"
     const val CHANNEL_TASKS = "mamo_tasks"
     const val CHANNEL_EVENTS = "mamo_events"
     const val CHANNEL_HABITS = "mamo_habits"
@@ -46,6 +48,30 @@ object NotificationHelper {
             .build()
 
         val channels = listOf(
+            NotificationChannel(
+                CHANNEL_ALARMS_ACTIVE,
+                "My Day Active Alarms / رنين منبه My Day",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Continuous alarm playback notification"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 400, 220, 400)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(null, null)
+                setShowBadge(true)
+            },
+            NotificationChannel(
+                CHANNEL_REMINDERS_ACTIVE,
+                "My Day Active Reminders / تنبيهات المهام المستمرة",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Continuous reminder playback notification"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 280, 160, 280)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(null, null)
+                setShowBadge(true)
+            },
             NotificationChannel(
                 CHANNEL_ALARMS,
                 "My Day Alarms / منبهات My Day",
@@ -217,7 +243,7 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).notify(notificationId, notification)
     }
 
-    fun showReminderFullScreenNotification(
+    fun buildReminderFullScreenNotification(
         context: Context,
         reminderId: Long,
         title: String,
@@ -228,8 +254,7 @@ object NotificationHelper {
         headerLabel: String = "تذكير بمهمة",
         doneLabel: String = "تم",
         snooze10mLabel: String = "تأجيل ١٠ دقائق"
-    ) {
-        if (!hasNotificationPermission(context)) return
+    ): Notification {
         ensureChannels(context)
 
         val fullScreenIntent = Intent(context, AlarmRingActivity::class.java).apply {
@@ -283,7 +308,7 @@ object NotificationHelper {
         val cleanBody = message.ifBlank { title }
         val expandedText = "$title\n$cleanBody"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS_V2)
+        return NotificationCompat.Builder(context, CHANNEL_REMINDERS_ACTIVE)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setSubText("MY Day")
             .setContentTitle("$headerLabel • $title")
@@ -296,15 +321,42 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
             .setContentIntent(fullScreenPending)
             .setFullScreenIntent(fullScreenPending, true)
+            .setDeleteIntent(donePending)
             .addAction(0, doneLabel.ifBlank { finishLabel }, donePending)
             .addAction(0, snooze10mLabel, snooze10mPending)
             .addAction(0, oneHourLabel, oneHourPending)
             .setOngoing(true)
             .build()
+    }
 
+    fun showReminderFullScreenNotification(
+        context: Context,
+        reminderId: Long,
+        title: String,
+        message: String,
+        durationSeconds: Int,
+        finishLabel: String,
+        oneHourLabel: String,
+        headerLabel: String = "تذكير بمهمة",
+        doneLabel: String = "تم",
+        snooze10mLabel: String = "تأجيل ١٠ دقائق"
+    ) {
+        if (!hasNotificationPermission(context)) return
+        val notification = buildReminderFullScreenNotification(
+            context = context,
+            reminderId = reminderId,
+            title = title,
+            message = message,
+            durationSeconds = durationSeconds,
+            finishLabel = finishLabel,
+            oneHourLabel = oneHourLabel,
+            headerLabel = headerLabel,
+            doneLabel = doneLabel,
+            snooze10mLabel = snooze10mLabel
+        )
         NotificationManagerCompat.from(context).notify(reminderId.toInt() + 40_000, notification)
     }
 
@@ -382,15 +434,14 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).cancel(reminderId.toInt() + 40_000)
     }
 
-    fun showAlarmNotification(
+    fun buildAlarmNotification(
         context: Context,
         alarmId: Long,
         label: String,
         durationSeconds: Int,
         snoozeLabel: String,
         dismissLabel: String
-    ) {
-        if (!hasNotificationPermission(context)) return
+    ): Notification {
         ensureChannels(context)
 
         val fullScreenIntent = Intent(context, AlarmRingActivity::class.java).apply {
@@ -430,7 +481,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALARMS)
+        return NotificationCompat.Builder(context, CHANNEL_ALARMS_ACTIVE)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setSubText("MY Day")
             .setContentTitle("MY Day • $label")
@@ -438,13 +489,33 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+            .setContentIntent(fullScreenPending)
             .setFullScreenIntent(fullScreenPending, true)
+            .setDeleteIntent(dismissPending)
             .addAction(0, snoozeLabel, snoozePending)
             .addAction(0, dismissLabel, dismissPending)
             .setOngoing(true)
             .build()
+    }
 
+    fun showAlarmNotification(
+        context: Context,
+        alarmId: Long,
+        label: String,
+        durationSeconds: Int,
+        snoozeLabel: String,
+        dismissLabel: String
+    ) {
+        if (!hasNotificationPermission(context)) return
+        val notification = buildAlarmNotification(
+            context = context,
+            alarmId = alarmId,
+            label = label,
+            durationSeconds = durationSeconds,
+            snoozeLabel = snoozeLabel,
+            dismissLabel = dismissLabel
+        )
         NotificationManagerCompat.from(context).notify(alarmId.toInt() + 5000, notification)
     }
 

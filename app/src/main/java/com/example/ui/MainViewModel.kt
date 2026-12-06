@@ -57,6 +57,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val showDesignerWelcome: StateFlow<Boolean> = _showDesignerWelcome.asStateFlow()
 
     private var backgroundTimestampMs: Long = 0L
+    private var skipNextAutoLock: Boolean = false
+
+    fun suppressNextAutoLockOnce() {
+        skipNextAutoLock = true
+    }
 
     private val firstBundle = combine(
         repository.settings,
@@ -134,6 +139,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppForegrounded(security: AppSecurityEntity) {
+        if (skipNextAutoLock) {
+            skipNextAutoLock = false
+            backgroundTimestampMs = 0L
+            return
+        }
         if (!security.pinEnabled || backgroundTimestampMs == 0L) return
         val elapsedSec = (System.currentTimeMillis() - backgroundTimestampMs) / 1000L
         if (security.autoLockSeconds > 0 && elapsedSec >= security.autoLockSeconds) {

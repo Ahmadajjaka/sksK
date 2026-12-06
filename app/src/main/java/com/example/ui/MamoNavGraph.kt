@@ -477,7 +477,9 @@ private fun MainShellScaffold(
                                     state = state,
                                     onSaveAlarm = { viewModel.saveAlarm(it) },
                                     onToggleAlarm = { viewModel.toggleAlarm(it) },
-                                    onDeleteAlarm = { viewModel.deleteAlarm(it) }
+                                    onDeleteAlarm = { viewModel.deleteAlarm(it) },
+                                    onBeforeExternalPicker = { viewModel.suppressNextAutoLockOnce() },
+                                    onBanner = { viewModel.postBanner(it) }
                                 )
                             }
 
@@ -512,7 +514,8 @@ private fun MainShellScaffold(
                                     mediaPlayer = viewModel.mediaPlayer,
                                     onUpdateMusic = { viewModel.updateMusicSettings(it) },
                                     onUpdateSettings = { viewModel.updateSettings(it) },
-                                    onBanner = { viewModel.postBanner(it) }
+                                    onBanner = { viewModel.postBanner(it) },
+                                    onBeforeExternalPicker = { viewModel.suppressNextAutoLockOnce() }
                                 )
                             }
 

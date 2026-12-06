@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.backup.BackupManager
@@ -77,6 +79,14 @@ class MamoLifeRobolectricTest {
         assertFalse(
             "My Day must never request INTERNET permission",
             permissions.contains(Manifest.permission.INTERNET)
+        )
+        assertFalse(
+            "My Day must use SAF instead of broad READ_EXTERNAL_STORAGE",
+            permissions.contains(Manifest.permission.READ_EXTERNAL_STORAGE)
+        )
+        assertTrue(
+            "My Day must declare FOREGROUND_SERVICE_MEDIA_PLAYBACK for continuous alarm ringing",
+            permissions.contains(Manifest.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK)
         )
         assertEquals("My Day", context.getString(R.string.app_name))
         assertEquals("مع أطيب التحيات،\nأحمد نوار المامو", ArabicStrings.designerSignature)
@@ -252,10 +262,10 @@ class MamoLifeRobolectricTest {
     }
 
     @Test
-    fun `room v3 alert duration and reminder one hour fields persist`() = runTest {
+    fun `room v3 alert duration defaults to continuous until dismissed`() = runTest {
         repo.ensureDefaults()
         val settings = repo.getSettingsOnce()
-        assertEquals(60, settings.defaultAlertDurationSeconds)
+        assertEquals(0, settings.defaultAlertDurationSeconds)
         assertTrue(settings.galaxyMotionEnabled)
 
         repo.updateSettings(settings.copy(defaultAlertDurationSeconds = 120, galaxyMotionEnabled = false))
@@ -430,5 +440,87 @@ class MamoLifeRobolectricTest {
         composeRule.onNodeWithTag("tab_today").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dashboard_live_clock").assertExists()
+    }
+
+    @Test
+    fun `alarm playback controller loops continuously and stops cleanly on dismiss`() {
+        com.example.system.AlarmPlaybackController.startLoopingAlert(
+            context = context,
+            alertType = com.example.system.AlarmTriggerReceiver.ALERT_TYPE_ALARM,
+            itemId = 77L,
+            customUri = null,
+            toneKey = "ROYAL_CHIME",
+            volume = 0.9f,
+            durationSeconds = 0
+        )
+        assertTrue(
+            com.example.system.AlarmPlaybackController.isActivelyPlaying(
+                com.example.system.AlarmTriggerReceiver.ALERT_TYPE_ALARM,
+                77L
+            )
+        )
+        assertNotEquals(
+            com.example.system.AlarmPlaybackController.PlaybackSource.NONE,
+            com.example.system.AlarmPlaybackController.lastSource
+        )
+        com.example.system.AlarmPlaybackController.stopAll(context)
+        assertFalse(com.example.system.AlarmPlaybackController.isAnyPlaying())
+    }
+
+    @Test
+    fun `local audio storage parses display names and handles invalid uri safely`() = runTest {
+        assertEquals(
+            "morning_azkar.mp3",
+            com.example.core.audio.LocalAudioStorage.displayNameForStoredPath(
+                "file:///data/user/0/com.example/files/custom_audio/alarm_12345__morning_azkar.mp3"
+            )
+        )
+        val res = com.example.core.audio.LocalAudioStorage.importAudioFromUri(
+            context = context,
+            uri = android.net.Uri.parse("content://nonexistent.provider/missing_track.mp3"),
+            slotPrefix = "alarm"
+        )
+        assertFalse(res.isSuccess)
+    }
+
+    @Test
+    fun `sounds screen opens storage access dialog safely when adding local music`() {
+        val player = LocalMediaPlayerManager(context)
+        composeRule.setContent {
+            MamoLifeTheme(darkTheme = false) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalStrings provides ArabicStrings) {
+                    SoundsScreen(
+                        state = MamoUiState.Ready(
+                            settings = SettingsEntity(defaultAlertDurationSeconds = 0),
+                            security = AppSecurityEntity(),
+                            musicSettings = MusicSettingsEntity(),
+                            categories = emptyList(),
+                            tasks = emptyList(),
+                            notes = emptyList(),
+                            reminders = emptyList(),
+                            alarms = emptyList(),
+                            events = emptyList(),
+                            goals = emptyList(),
+                            habits = emptyList(),
+                            habitRecords = emptyList(),
+                            backupHistory = emptyList(),
+                            dailyStatistics = emptyList()
+                        ),
+                        mediaPlayer = player,
+                        onUpdateMusic = {},
+                        onUpdateSettings = {},
+                        onBanner = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("sounds_lazy_list")
+            .performScrollToNode(hasTestTag("pick_alarm_music_btn"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pick_alarm_music_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pick_storage_audio_btn").assertExists()
+        composeRule.onNodeWithTag("pick_ringtone_audio_btn").assertExists()
     }
 }

@@ -46,8 +46,6 @@ import kotlinx.coroutines.launch
 
 class AlarmRingActivity : ComponentActivity() {
 
-    private var playerManager: LocalMediaPlayerManager? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -58,10 +56,9 @@ class AlarmRingActivity : ComponentActivity() {
         val reminderId = intent.getLongExtra(AlarmTriggerReceiver.EXTRA_REMINDER_ID, -1L)
         val initialLabel = intent.getStringExtra(AlarmTriggerReceiver.EXTRA_ALARM_LABEL).orEmpty()
         val initialMessage = intent.getStringExtra(AlarmTriggerReceiver.EXTRA_ALERT_MESSAGE).orEmpty()
-        val extraDuration = intent.getIntExtra(AlarmTriggerReceiver.EXTRA_DURATION_SECONDS, 60)
+        val extraDuration = intent.getIntExtra(AlarmTriggerReceiver.EXTRA_DURATION_SECONDS, 0)
 
         val repo = MamoRepository(MamoDatabase.getInstance(applicationContext))
-        playerManager = LocalMediaPlayerManager(applicationContext)
 
         setContent {
             var isArabic by remember { mutableStateOf(true) }
@@ -95,35 +92,52 @@ class AlarmRingActivity : ComponentActivity() {
                         durationSeconds = reminder.durationSeconds
                         remainingSeconds = reminder.durationSeconds
                     } else {
-                        durationSeconds = settings.defaultAlertDurationSeconds
-                        remainingSeconds = settings.defaultAlertDurationSeconds
+                        durationSeconds = extraDuration
+                        remainingSeconds = extraDuration
                     }
-                    val uri = reminder?.soundUri ?: music.reminderAudioUri
-                    if (!uri.isNullOrBlank()) {
-                        val ok = playerManager?.playUri(uri, music.masterVolume, looping = true) == true
-                        if (!ok) ProceduralSoundEngine.playBuiltInTone("GENTLE_BELL", music.masterVolume)
-                    } else {
-                        ProceduralSoundEngine.playBuiltInTone("GENTLE_BELL", music.masterVolume)
+                    if (!AlarmPlaybackController.isActivelyPlaying(alertType, reminderId)) {
+                        val uri = reminder?.soundUri ?: music.reminderAudioUri
+                        AlarmPlaybackController.startLoopingAlert(
+                            context = applicationContext,
+                            alertType = alertType,
+                            itemId = reminderId,
+                            customUri = uri,
+                            toneKey = "GENTLE_BELL",
+                            volume = music.masterVolume.coerceAtLeast(0.75f),
+                            durationSeconds = durationSeconds,
+                            onAutoCompleted = { audioStopped = true }
+                        )
                     }
                 } else {
                     val alarm = repo.getAlarmById(alarmId)
+                    val toneKey = alarm?.toneKey ?: "ROYAL_CHIME"
+                    val vol = alarm?.volume ?: music.masterVolume
                     if (alarm != null) {
                         label = alarm.label
                         snoozeMinutes = alarm.snoozeMinutes
                         durationSeconds = alarm.durationSeconds
                         remainingSeconds = alarm.durationSeconds
-                        val uri = alarm.customAudioUri ?: music.alarmAudioUri
-                        if (!uri.isNullOrBlank()) {
-                            val ok = playerManager?.playUri(uri, alarm.volume, looping = true) == true
-                            if (!ok) ProceduralSoundEngine.playBuiltInTone(alarm.toneKey, alarm.volume)
-                        } else {
-                            ProceduralSoundEngine.playBuiltInTone(alarm.toneKey, alarm.volume)
-                        }
+                    } else {
+                        durationSeconds = extraDuration
+                        remainingSeconds = extraDuration
+                    }
+                    if (!AlarmPlaybackController.isActivelyPlaying(alertType, alarmId)) {
+                        val uri = alarm?.customAudioUri ?: music.alarmAudioUri
+                        AlarmPlaybackController.startLoopingAlert(
+                            context = applicationContext,
+                            alertType = alertType,
+                            itemId = alarmId,
+                            customUri = uri,
+                            toneKey = toneKey,
+                            volume = vol.coerceAtLeast(0.75f),
+                            durationSeconds = durationSeconds,
+                            onAutoCompleted = { audioStopped = true }
+                        )
                     }
                 }
             }
 
-            // Timed playback enforcement: stop custom looping music automatically after user-configured duration
+            // Countdown UI sync when timed duration > 0
             LaunchedEffect(durationSeconds) {
                 if (durationSeconds > 0) {
                     remainingSeconds = durationSeconds
@@ -131,7 +145,6 @@ class AlarmRingActivity : ComponentActivity() {
                         delay(1000L)
                         remainingSeconds--
                     }
-                    playerManager?.stop()
                     audioStopped = true
                 }
             }
@@ -201,6 +214,12 @@ class AlarmRingActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.labelLarge,
                                     color = mamo.textSecondary
                                 )
+                            } else if (durationSeconds <= 0 && !audioStopped) {
+                                Text(
+                                    text = "${strings.alertDurationLabel}: ${strings.untilDismissed}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = mamo.goldAccent
+                                )
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
@@ -241,7 +260,7 @@ class AlarmRingActivity : ComponentActivity() {
                                     text = strings.finishReminder,
                                     icon = Icons.Default.CheckCircle,
                                     onClick = {
-                                        playerManager?.stop()
+                                        AlarmAudioService.stop(applicationContext)
                                         lifecycleScope.launch {
                                             repo.getReminderById(reminderId)?.let {
                                                 repo.saveReminder(it.copy(isDismissed = true))
@@ -264,7 +283,7 @@ class AlarmRingActivity : ComponentActivity() {
                                 ) {
                                     OutlinedButton(
                                         onClick = {
-                                            playerManager?.stop()
+                                            AlarmAudioService.stop(applicationContext)
                                             lifecycleScope.launch {
                                                 val nextTrigger = System.currentTimeMillis() + 600_000L
                                                 val existing = repo.getReminderById(reminderId)
@@ -295,7 +314,7 @@ class AlarmRingActivity : ComponentActivity() {
 
                                     OutlinedButton(
                                         onClick = {
-                                            playerManager?.stop()
+                                            AlarmAudioService.stop(applicationContext)
                                             lifecycleScope.launch {
                                                 val nextTrigger = System.currentTimeMillis() + 3_600_000L
                                                 val existing = repo.getReminderById(reminderId)
@@ -331,7 +350,7 @@ class AlarmRingActivity : ComponentActivity() {
                                 ) {
                                     OutlinedButton(
                                         onClick = {
-                                            playerManager?.stop()
+                                            AlarmAudioService.stop(applicationContext)
                                             AlarmScheduler.scheduleSnooze(applicationContext, alarmId, label, snoozeMinutes)
                                             NotificationHelper.cancelAlarmNotification(applicationContext, alarmId)
                                             finish()
@@ -351,7 +370,7 @@ class AlarmRingActivity : ComponentActivity() {
                                         text = strings.dismissAction,
                                         icon = Icons.Default.Close,
                                         onClick = {
-                                            playerManager?.stop()
+                                            AlarmAudioService.stop(applicationContext)
                                             NotificationHelper.cancelAlarmNotification(applicationContext, alarmId)
                                             finish()
                                         },
@@ -366,10 +385,5 @@ class AlarmRingActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    override fun onDestroy() {
-        playerManager?.stop()
-        super.onDestroy()
     }
 }

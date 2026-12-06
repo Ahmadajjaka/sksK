@@ -27,11 +27,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.audio.LocalAudioStorage
+import com.example.core.audio.LocalMediaPlayerManager
 import com.example.core.audio.ProceduralSoundEngine
 import com.example.core.i18n.LocalStrings
 import com.example.core.time.DateTimeUtils
 import com.example.data.local.entity.AlarmEntity
+import com.example.system.AlarmAudioService
+import com.example.system.AlarmPlaybackController
 import com.example.system.AlarmScheduler
+import com.example.system.AlarmTriggerReceiver
 import com.example.system.NotificationHelper
 import com.example.ui.MamoUiState
 import com.example.ui.components.AlertDurationChipRow
@@ -40,6 +45,7 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.MamoTimePickerDialog
 import com.example.ui.components.TimePillButton
+import com.example.ui.components.rememberLocalAudioPickerController
 import com.example.ui.theme.LocalMamoColors
 import org.json.JSONArray
 
@@ -48,7 +54,9 @@ fun AlarmsScreen(
     state: MamoUiState.Ready,
     onSaveAlarm: (AlarmEntity) -> Unit,
     onToggleAlarm: (AlarmEntity) -> Unit,
-    onDeleteAlarm: (AlarmEntity) -> Unit
+    onDeleteAlarm: (AlarmEntity) -> Unit,
+    onBeforeExternalPicker: () -> Unit = {},
+    onBanner: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -251,9 +259,21 @@ fun AlarmsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Switch(
                                     checked = alarm.isEnabled,
-                                    onCheckedChange = { onToggleAlarm(alarm) }
+                                    onCheckedChange = {
+                                        if (alarm.isEnabled && AlarmPlaybackController.isActivelyPlaying(AlarmTriggerReceiver.ALERT_TYPE_ALARM, alarm.id)) {
+                                            AlarmAudioService.stop(context)
+                                            NotificationHelper.cancelAlarmNotification(context, alarm.id)
+                                        }
+                                        onToggleAlarm(alarm)
+                                    }
                                 )
-                                IconButton(onClick = { onDeleteAlarm(alarm) }) {
+                                IconButton(onClick = {
+                                    if (AlarmPlaybackController.isActivelyPlaying(AlarmTriggerReceiver.ALERT_TYPE_ALARM, alarm.id)) {
+                                        AlarmAudioService.stop(context)
+                                        NotificationHelper.cancelAlarmNotification(context, alarm.id)
+                                    }
+                                    onDeleteAlarm(alarm)
+                                }) {
                                     Icon(Icons.Default.DeleteOutline, contentDescription = strings.delete, tint = mamo.textSecondary)
                                 }
                             }
@@ -292,6 +312,8 @@ fun AlarmsScreen(
         AlarmEditorDialog(
             initial = editingAlarm,
             defaultDurationSeconds = state.settings.defaultAlertDurationSeconds,
+            onBeforeExternalPicker = onBeforeExternalPicker,
+            onBanner = onBanner,
             onDismiss = { showEditor = false },
             onSave = { alarm ->
                 onSaveAlarm(alarm)
@@ -305,6 +327,8 @@ fun AlarmsScreen(
 private fun AlarmEditorDialog(
     initial: AlarmEntity?,
     defaultDurationSeconds: Int,
+    onBeforeExternalPicker: () -> Unit,
+    onBanner: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (AlarmEntity) -> Unit
 ) {
@@ -323,20 +347,21 @@ private fun AlarmEditorDialog(
     var durationSeconds by remember { mutableIntStateOf(initial?.durationSeconds ?: defaultDurationSeconds) }
     var showTimePicker by remember { mutableStateOf(false) }
 
-    val audioPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri ->
-            if (uri != null) {
-                try {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: Exception) {
-                }
-                customUri = uri.toString()
+    val previewPlayer = remember(context) { LocalMediaPlayerManager(context) }
+    DisposableEffect(Unit) {
+        onDispose { previewPlayer.stop() }
+    }
+
+    val audioPicker = rememberLocalAudioPickerController(
+        slotPrefix = "alarm",
+        onBeforeExternalPicker = onBeforeExternalPicker,
+        onAudioImported = { storedPath, _ ->
+            if (customUri != initial?.customAudioUri) {
+                LocalAudioStorage.deleteManagedAudioIfOwned(context, customUri)
             }
-        }
+            customUri = storedPath
+        },
+        onMessage = onBanner
     )
 
     val dayLabels = if (strings.isArabic) {
@@ -412,13 +437,46 @@ private fun AlarmEditorDialog(
                 }
 
                 OutlinedButton(
-                    onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                    onClick = { audioPicker.openPrompt() },
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("alarm_pick_audio_btn")
                 ) {
                     Icon(Icons.Default.AudioFile, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (customUri != null) "✓ ${strings.chooseAudioFile}" else strings.chooseAudioFile)
+                    val trackName = LocalAudioStorage.displayNameForStoredPath(customUri)
+                    Text(if (trackName != null) "✓ $trackName" else strings.chooseAudioFile)
+                }
+
+                if (customUri != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                previewPlayer.playUri(
+                                    uriString = customUri,
+                                    volume = volume,
+                                    usage = android.media.AudioAttributes.USAGE_ALARM
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(strings.previewSound)
+                        }
+                        TextButton(
+                            onClick = {
+                                previewPlayer.stop()
+                                customUri = null
+                            }
+                        ) {
+                            Text(strings.clearCustomSound, color = mamo.textSecondary)
+                        }
+                    }
                 }
 
                 Text("${strings.volumeLabel}: ${(volume * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)

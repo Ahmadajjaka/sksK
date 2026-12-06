@@ -49,6 +49,16 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
                                 AlarmScheduler.scheduleAlarm(appContext, updatedAlarm)
                             }
 
+                            AlarmAudioService.start(
+                                context = appContext,
+                                alertType = ALERT_TYPE_ALARM,
+                                alarmId = alarm.id,
+                                reminderId = -1L,
+                                label = alarm.label,
+                                message = alarm.label,
+                                durationSeconds = alarm.durationSeconds,
+                                isArabic = isAr
+                            )
                             NotificationHelper.showAlarmNotification(
                                 context = appContext,
                                 alarmId = alarm.id,
@@ -71,6 +81,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
 
                     ACTION_SNOOZE_ALARM -> {
                         val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
+                        AlarmAudioService.stop(appContext)
                         val alarm = repo.getAlarmById(alarmId)
                         val snoozeMins = alarm?.snoozeMinutes ?: settings.defaultSnoozeMinutes
                         val label = alarm?.label ?: intent.getStringExtra(EXTRA_ALARM_LABEL).orEmpty()
@@ -80,6 +91,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
 
                     ACTION_DISMISS_ALARM -> {
                         val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, -1L)
+                        AlarmAudioService.stop(appContext)
                         NotificationHelper.cancelAlarmNotification(appContext, alarmId)
                     }
 
@@ -94,13 +106,24 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
                             } else {
                                 settings.defaultAlertDurationSeconds
                             }
+                            val body = reminder.message.ifBlank {
+                                if (isAr) "حان وقت إنجاز مهمتك" else "Time to finish your task"
+                            }
+                            AlarmAudioService.start(
+                                context = appContext,
+                                alertType = ALERT_TYPE_REMINDER,
+                                alarmId = -1L,
+                                reminderId = reminder.id,
+                                label = reminder.title,
+                                message = body,
+                                durationSeconds = effectiveDuration,
+                                isArabic = isAr
+                            )
                             NotificationHelper.showReminderFullScreenNotification(
                                 context = appContext,
                                 reminderId = reminder.id,
                                 title = reminder.title,
-                                message = reminder.message.ifBlank {
-                                    if (isAr) "حان وقت إنجاز مهمتك" else "Time to finish your task"
-                                },
+                                message = body,
                                 durationSeconds = effectiveDuration,
                                 finishLabel = if (isAr) "إنهاء التذكير" else "Finish Reminder",
                                 oneHourLabel = if (isAr) "تذكيري بعد ساعة" else "Remind in 1h",
@@ -114,7 +137,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
                                 alarmId = -1L,
                                 reminderId = reminder.id,
                                 label = reminder.title,
-                                message = reminder.message,
+                                message = body,
                                 durationSeconds = effectiveDuration
                             )
                         }
@@ -122,6 +145,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
 
                     ACTION_SNOOZE_10M_REMINDER -> {
                         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+                        AlarmAudioService.stop(appContext)
                         val reminder = repo.getReminderById(reminderId)
                         if (reminder != null) {
                             val nextTrigger = System.currentTimeMillis() + 600_000L
@@ -138,6 +162,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
 
                     ACTION_REMIND_ONE_HOUR -> {
                         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+                        AlarmAudioService.stop(appContext)
                         val reminder = repo.getReminderById(reminderId)
                         if (reminder != null) {
                             val nextTrigger = System.currentTimeMillis() + 3_600_000L
@@ -154,6 +179,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
 
                     ACTION_FINISH_REMINDER -> {
                         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
+                        AlarmAudioService.stop(appContext)
                         val reminder = repo.getReminderById(reminderId)
                         if (reminder != null) {
                             repo.saveReminder(reminder.copy(isDismissed = true))

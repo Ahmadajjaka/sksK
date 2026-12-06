@@ -10,7 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -18,6 +20,7 @@ import kotlin.math.sin
 object ProceduralSoundEngine {
 
     private var splashJob: Job? = null
+    private var loopToneJob: Job? = null
 
     fun playSplashCinematicCue(muted: Boolean) {
         if (muted) return
@@ -61,35 +64,66 @@ object ProceduralSoundEngine {
         splashJob = null
     }
 
-    fun playBuiltInTone(toneKey: String, volume: Float = 0.8f) {
+    fun playBuiltInTone(
+        toneKey: String,
+        volume: Float = 0.85f,
+        usage: Int = AudioAttributes.USAGE_ALARM
+    ) {
         CoroutineScope(Dispatchers.Default).launch {
-            try {
-                val amp = (volume.coerceIn(0.1f, 1.0f) * 0.35).toDouble()
-                when (toneKey) {
-                    "GENTLE_BELL" -> playToneSequence(
-                        listOf(
-                            ToneNote(587.33, 280, amp),
-                            ToneNote(880.0, 420, amp)
-                        ),
-                        AudioAttributes.USAGE_NOTIFICATION
-                    )
-                    "MIDNIGHT_CHORD" -> playChord(
-                        listOf(220.0, 277.18, 329.63, 440.0),
-                        800,
-                        amp,
-                        AudioAttributes.USAGE_ALARM
-                    )
-                    else -> playToneSequence(
-                        listOf(
-                            ToneNote(523.25, 220, amp),
-                            ToneNote(659.25, 220, amp),
-                            ToneNote(783.99, 460, amp)
-                        ),
-                        AudioAttributes.USAGE_ALARM
-                    )
-                }
-            } catch (_: Exception) {
+            playBuiltInSequenceOnce(toneKey, volume, usage)
+        }
+    }
+
+    fun startLoopingTone(
+        toneKey: String,
+        volume: Float = 0.9f,
+        usage: Int = AudioAttributes.USAGE_ALARM
+    ) {
+        stopLoopingTone()
+        loopToneJob = CoroutineScope(Dispatchers.Default).launch {
+            while (isActive) {
+                playBuiltInSequenceOnce(toneKey, volume, usage)
+                delay(450L)
             }
+        }
+    }
+
+    fun stopLoopingTone() {
+        loopToneJob?.cancel()
+        loopToneJob = null
+    }
+
+    private fun playBuiltInSequenceOnce(
+        toneKey: String,
+        volume: Float,
+        usage: Int
+    ) {
+        try {
+            val amp = (volume.coerceIn(0.15f, 1.0f) * 0.78).toDouble()
+            when (toneKey) {
+                "GENTLE_BELL" -> playToneSequence(
+                    listOf(
+                        ToneNote(587.33, 300, amp),
+                        ToneNote(880.0, 450, amp)
+                    ),
+                    usage
+                )
+                "MIDNIGHT_CHORD" -> playChord(
+                    listOf(220.0, 277.18, 329.63, 440.0),
+                    900,
+                    amp,
+                    usage
+                )
+                else -> playToneSequence(
+                    listOf(
+                        ToneNote(523.25, 240, amp),
+                        ToneNote(659.25, 240, amp),
+                        ToneNote(783.99, 480, amp)
+                    ),
+                    usage
+                )
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -101,9 +135,9 @@ object ProceduralSoundEngine {
                 durationMs = note.durationMs,
                 usage = usage
             ) { t ->
-                val env = exp(-t * 3.8) * (1.0 - exp(-t * 45.0))
+                val env = exp(-t * 3.4) * (1.0 - exp(-t * 45.0))
                 val fundamental = sin(2.0 * PI * note.freqHz * t)
-                val harmonic = 0.28 * sin(2.0 * PI * note.freqHz * 2.0 * t)
+                val harmonic = 0.30 * sin(2.0 * PI * note.freqHz * 2.0 * t)
                 (fundamental + harmonic) * note.amplitude * env
             }
         }
@@ -111,7 +145,7 @@ object ProceduralSoundEngine {
 
     private fun playChord(freqs: List<Double>, durationMs: Int, amplitude: Double, usage: Int) {
         writePcmSamples(durationMs, usage) { t ->
-            val env = exp(-t * 2.4) * (1.0 - exp(-t * 35.0))
+            val env = exp(-t * 2.2) * (1.0 - exp(-t * 35.0))
             val sum = freqs.sumOf { f -> sin(2.0 * PI * f * t) } / freqs.size.coerceAtLeast(1)
             sum * amplitude * env
         }
@@ -155,11 +189,14 @@ object ProceduralSoundEngine {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
 
-        track.write(buffer, 0, buffer.size)
-        track.play()
-        Thread.sleep(durationMs.toLong())
-        track.stop()
-        track.release()
+        try {
+            track.write(buffer, 0, buffer.size)
+            track.play()
+            Thread.sleep(durationMs.toLong())
+            track.stop()
+        } finally {
+            track.release()
+        }
     }
 }
 
@@ -170,28 +207,55 @@ class LocalMediaPlayerManager(private val context: Context) {
         uriString: String?,
         volume: Float = 0.8f,
         looping: Boolean = false,
+        usage: Int = AudioAttributes.USAGE_MEDIA,
+        onCompleted: () -> Unit = {},
         onAccessError: () -> Unit = {}
     ): Boolean {
         stop()
         if (uriString.isNullOrBlank()) return false
+        var player: MediaPlayer? = null
         return try {
-            val uri = Uri.parse(uriString)
-            val player = MediaPlayer().apply {
+            val parsed = Uri.parse(uriString)
+            player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setUsage(usage)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                setDataSource(context, uri)
+                if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
+                    val file = File(parsed.path!!)
+                    if (!file.exists()) {
+                        throw IllegalStateException("Local audio file missing")
+                    }
+                    setDataSource(file.absolutePath)
+                } else {
+                    setDataSource(context, parsed)
+                }
                 isLooping = looping
-                setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
+                val clampedVol = volume.coerceIn(0.05f, 1f)
+                setVolume(clampedVol, clampedVol)
+                setOnCompletionListener {
+                    if (!looping) {
+                        stop()
+                        onCompleted()
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    stop()
+                    onAccessError()
+                    true
+                }
                 prepare()
                 start()
             }
             mediaPlayer = player
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            try {
+                player?.release()
+            } catch (_: Throwable) {
+            }
             onAccessError()
             false
         }
@@ -200,11 +264,11 @@ class LocalMediaPlayerManager(private val context: Context) {
     fun stop() {
         try {
             mediaPlayer?.stop()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         try {
             mediaPlayer?.release()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         mediaPlayer = null
     }

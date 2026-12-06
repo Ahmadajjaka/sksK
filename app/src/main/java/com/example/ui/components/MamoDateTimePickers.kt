@@ -251,7 +251,7 @@ fun AlertDurationChipRow(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf(15, 30, 60, 120, 0).forEach { secs ->
+            listOf(0, 15, 30, 60, 120).forEach { secs ->
                 val label = if (secs == 0) strings.untilDismissed else "$secs${strings.secondsUnit}"
                 FilterChip(
                     selected = selectedSeconds == secs,
